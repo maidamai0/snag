@@ -3,6 +3,7 @@
  * \brief The queue panel: header controls, the job list, and per-row actions.
  */
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -39,9 +40,52 @@ static void fmt_size(char *buf, size_t cap, double bytes) {
  * \brief Format a byte rate as a short speed string.
  */
 static void fmt_speed(char *buf, size_t cap, double bytes_per_s) {
-    if (bytes_per_s <= 0) { snprintf(buf, cap, "—"); return; }
+    if (bytes_per_s <= 0) { snprintf(buf, cap, "— MB/s"); return; }
     if (bytes_per_s >= 1e6) snprintf(buf, cap, "%.1f MB/s", bytes_per_s / 1e6);
     else snprintf(buf, cap, "%.0f KB/s", bytes_per_s / 1e3);
+}
+
+
+/**
+ * \brief Input for the total-speed gauge painter.
+ */
+typedef struct gauge_data {
+    cui_color color;   /**< arc and needle color, chosen from the total rate */
+} gauge_data;
+
+/**
+ * \brief Color the speed gauge: green for idle or low, amber mid, red high.
+ */
+static cui_color speed_gauge_color(double bytes_per_s) {
+    if (bytes_per_s >= 50e6) return CUI_COLOR_DANGER;
+    if (bytes_per_s >= 10e6) return CUI_COLOR_WARNING;
+    return CUI_COLOR_SUCCESS;
+}
+
+/**
+ * \brief Paint a 240-degree speedometer arc with a needle.
+ *
+ * Coordinates follow the 24-unit Lucide gauge grid so the stroke scales with
+ * the canvas box.
+ */
+static void paint_gauge(cui_ctx *ui, cui_rect r, void *user) {
+    const gauge_data *d = (const gauge_data *)user;
+    float s = (r.w < r.h ? r.w : r.h) / 24.0f;
+    if (s <= 0) return;
+    cui_vec2 c = { r.x + 12.0f * s, r.y + 14.0f * s };
+    const float pi = 3.14159265358979323846f;
+    float a0 = 150.0f * pi / 180.0f;
+    float a1 = 390.0f * pi / 180.0f;
+    float thick = 2.0f * s;
+    cui_draw_arc(ui, c, 10.0f * s, a0, a1, thick, d->color);
+    cui_vec2 hand = { c.x + 4.0f * s, c.y - 4.0f * s };
+    cui_draw_line(ui, c, hand, thick, d->color);
+    float cap = thick * 0.5f;
+    cui_vec2 e0 = { c.x + 10.0f * s * (float)cos(a0), c.y + 10.0f * s * (float)sin(a0) };
+    cui_vec2 e1 = { c.x + 10.0f * s * (float)cos(a1), c.y + 10.0f * s * (float)sin(a1) };
+    cui_draw_circle(ui, e0, cap, d->color);
+    cui_draw_circle(ui, e1, cap, d->color);
+    cui_draw_circle(ui, hand, cap, d->color);
 }
 
 
@@ -71,7 +115,7 @@ static void progress_cell(cui_ctx *ui, const job *j) {
     else if (j->state == JOB_DONE)
         snprintf(line, sizeof line, "100%% · done");
     else
-        snprintf(line, sizeof line, "%s", job_state_label(j->state));
+        snprintf(line, sizeof line, "— MB/s");
 
     /* no total size yet: a moving bar reads better than an empty one */
     bool moving = spinner || (j->state == JOB_DOWNLOADING && j->size_bytes <= 0);
@@ -297,8 +341,12 @@ void ui_queue(cui_ctx *ui, app_ui *s) {
         cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 12, .gap = 10,
                 .align = CUI_ALIGN_CENTER) {
             double speed = total_speed(s);
-            if (speed > 0) cui_textf(ui, "↓ %.1f MB/s", speed / 1e6);
-            else cui_text(ui, "↓ —");
+            gauge_data gd = { speed_gauge_color(speed) };
+            cui_row(ui, .gap = 7, .align = CUI_ALIGN_CENTER) {
+                cui_canvas(ui, "total-speed-gauge", CUI_PX(17), CUI_PX(17),
+                           paint_gauge, &gd, sizeof gd);
+                cui_textf(ui, "%.1f MB/s", speed / 1e6);
+            }
             cui_spacer(ui);
             cui_search(ui, "queue-search", s->search, sizeof s->search,
                        .placeholder = "Search downloads…",

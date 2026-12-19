@@ -61,6 +61,9 @@ void mac_theme_sync(cui_ctx *ui, int mode) {
     if (!w) return;
     id window = (id)w;
 
+    /* macOS names the app in the menu bar; the title bar shows traffic lights only. */
+    ((void (*)(id, SEL, long))objc_msgSend)(window, sel_registerName("setTitleVisibility:"), 1L);
+
     if (mode != last_mode) {
         id appearance = (id)0;   /* nil: macOS picks light or dark itself */
         if (mode != 2) {

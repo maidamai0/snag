@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snag — Speed gauge + placeholder mockup</title>
+<style>
+  :root {
+    --bg: #141417;
+    --panel: #1c1c20;
+    --row: #202025;
+    --raised: #2a2a30;
+    --line: #34343b;
+    --fg: #f2f2f4;
+    --fg2: #b9b9c0;
+    --fg3: #8b8b94;
+    --accent: #6ba3ff;
+    --green: #6fdca6;
+    --amber: #f0c26a;
+    --red: #f07a72;
+    --track: #2b2b32;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: #0b0b0e;
+    color: var(--fg);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 22px;
+    padding: 30px 24px 44px;
+  }
+  .note { color: #9a9aa3; font-size: 12.5px; max-width: 1020px; }
+  .note b { color: #d7d7de; font-weight: 600; }
+
+  .window {
+    width: 1020px; max-width: 100%;
+    border-radius: 12px; overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 24px 70px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08);
+  }
+  .titlebar {
+    height: 32px; background: linear-gradient(#34343a, #2c2c31);
+    border-bottom: 1px solid rgba(0,0,0,.65);
+    position: relative; display: flex; align-items: center;
+  }
+  .traffic { position: absolute; left: 13px; display: flex; gap: 8px; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .traffic .close { background: #ff5f57; }
+  .traffic .min { background: #febc2e; }
+  .traffic .zoom { background: #28c840; }
+
+  .app { display: flex; padding: 10px; gap: 10px; min-height: 390px; }
+  .side {
+    width: 190px; flex: none; background: var(--raised); border-radius: 12px;
+    padding: 10px; border: 1px solid rgba(255,255,255,.05);
+  }
+  .nav { height: 32px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; gap: 9px; color: var(--fg2); font-size: 12.5px; }
+  .nav.on { background: rgba(107,163,255,.2); color: #a9c9ff; }
+  .nav .count { margin-left: auto; font-size: 11px; color: var(--fg3); }
+  .nav.on .count { color: #a9c9ff; }
+  .side-head { color: var(--fg3); font-size: 11px; padding: 10px 10px 6px; letter-spacing: .3px; }
+
+  .main {
+    flex: 1; min-width: 0; background: var(--panel); border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.06); overflow: hidden;
+  }
+  .head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.05);
+  }
+  .speed-total { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .speed-total svg { width: 17px; height: 17px; color: var(--green); flex: none; }
+  .speed-total.green svg { color: var(--green); }
+  .speed-total.amber svg { color: var(--amber); }
+  .speed-total.red svg { color: var(--red); }
+  .spacer { flex: 1; }
+  .ghost {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--fg2); font: 500 12px/1 inherit; display: flex; align-items: center;
+  }
+  .primary {
+    height: 28px; padding: 0 12px; border-radius: 8px; border: 0;
+    background: var(--accent); color: #0b1526; font: 600 12px/1 inherit; display: flex; align-items: center; gap: 6px;
+  }
+
+  .cols, .row {
+    display: grid;
+    grid-template-columns: 28px minmax(190px, 1fr) 150px 70px 86px 98px;
+    gap: 10px; align-items: center; padding: 0 14px;
+  }
+  .cols { height: 27px; color: var(--fg3); font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .cols .r, .row .num { text-align: right; }
+  .row { height: 66px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .row:last-child { border-bottom: 0; }
+  .glyph {
+    width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    background: rgba(107,163,255,.13); color: var(--accent); font-size: 11px;
+  }
+  .glyph.green { background: rgba(111,220,166,.12); color: var(--green); }
+  .glyph.amber { background: rgba(240,194,106,.13); color: var(--amber); }
+  .glyph.red { background: rgba(240,122,114,.13); color: var(--red); }
+  .glyph.muted { background: rgba(255,255,255,.06); color: var(--fg3); }
+  .title { font-size: 13px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11.5px; color: var(--fg3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .bar { height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .bar.green > i { background: var(--green); }
+  .bar.amber > i { background: var(--amber); }
+  .bar.red > i { background: var(--red); }
+  .under { margin-top: 4px; color: var(--fg3); font-size: 11.5px; white-space: nowrap; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg2); font-size: 12.5px; white-space: nowrap; }
+  .speed { color: var(--fg2); font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px;
+    border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  }
+  .badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: block; }
+  .badge.blue { color: #8bb9ff; background: rgba(107,163,255,.14); }
+  .badge.gray { color: #b8b8c2; background: rgba(255,255,255,.07); }
+  .badge.green { color: var(--green); background: rgba(111,220,166,.12); }
+  .badge.red { color: var(--red); background: rgba(240,122,114,.12); }
+
+  .strip {
+    width: 1020px; max-width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+  }
+  .card {
+    border-radius: 12px; padding: 16px 18px; background: #1b1b20;
+    border: 1px solid rgba(255,255,255,.07);
+  }
+  .card.light { background: #f4f4f6; color: #1d1d22; border-color: rgba(0,0,0,.1); }
+  .card h3 { font-size: 12px; font-weight: 600; margin-bottom: 12px; color: #d7d7df; }
+  .card.light h3 { color: #33333b; }
+  .zoom { display: flex; align-items: center; gap: 18px; }
+  .gauge-xl { width: 56px; height: 56px; color: var(--fg); }
+  .gauge-lg { width: 24px; height: 24px; color: var(--fg); }
+  .card.light .gauge-xl, .card.light .gauge-lg { color: #1d1d22; }
+  .demo { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .demo .u { color: var(--fg3); font-size: 11.5px; }
+  .card.light .demo .u { color: #6f6f79; }
+  .examples { display: flex; flex-direction: column; gap: 10px; }
+  .ex { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+  .ex .k { color: #a7a7b1; }
+  .card.light .ex .k { color: #62626e; }
+  .ex .v { font-variant-numeric: tabular-nums; color: var(--fg); }
+  .card.light .ex .v { color: #1d1d22; }
+</style>
+</head>
+<body>
+
+<!-- shared Lucide-style gauge glyph: arc + hand -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 14 4-4"/>
+    <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+  </symbol>
+</svg>
+
+<div class="note"><b>Mockup:</b> gauge icon replaces the down arrow for total speed and colors by rate: <b>green</b> idle–10 MB/s, <b>amber</b> 10–50 MB/s, <b>red</b> 50 MB/s and up. Queue speed shows <b>— MB/s</b> when the job is not downloading. The line under the bar uses <b>— MB/s</b> for non-downloading states, matching the speed column. macOS title bar has traffic lights only.</div>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>
+  </div>
+  <div class="app">
+    <aside class="side">
+      <div class="side-head">Library</div>
+      <div class="nav on">All downloads <span class="count">4</span></div>
+      <div class="nav">Downloading <span class="count">1</span></div>
+      <div class="nav">Queued <span class="count">1</span></div>
+      <div class="nav">Paused <span class="count">1</span></div>
+      <div class="nav">Done <span class="count">1</span></div>
+      <div class="nav">Failed <span class="count">1</span></div>
+    </aside>
+
+    <section class="main">
+      <div class="head">
+        <div class="speed-total green">
+          <svg><use href="#gauge"/></svg>
+          <span>4.3 MB/s</span>
+        </div>
+        <div class="spacer"></div>
+        <div class="ghost">Pause all</div>
+        <div class="ghost">Clear finished</div>
+        <div class="primary">＋ Add download</div>
+      </div>
+
+      <div class="cols">
+        <div></div><div>Download</div><div>Progress</div>
+        <div class="r">Size</div><div class="r">Speed</div><div>Status</div>
+      </div>
+
+      <div class="row">
+        <div class="glyph">↓</div>
+        <div>
+          <div class="title">Blender Studio — Sprite Fright (4K)</div>
+          <div class="sub">youtube.com · 1080p MP4</div>
+        </div>
+        <div>
+          <div class="bar"><i style="width:62%"></i></div>
+          <div class="under">62% · 00:42 left</div>
+        </div>
+        <div class="num">241 MB</div>
+        <div class="num speed">4.2 MB/s</div>
+        <div><span class="badge blue"><i></i>Downloading</span></div>
+      </div>
+
+      <div class="row">
+        <div class="glyph amber">⏸</div>
+        <div>
+          <div class="title">Documentary — Part 2</div>
+          <div class="sub">archive.org · 720p MP4</div>
+        </div>
+        <div>
+          <div class="bar amber"><i style="width:41%"></i></div>
+          <div class="under">— MB/s</div>
+        </div>
+        <div class="num">388 MB</div>
+        <div class="num speed">— MB/s</div>
+        <div><span class="badge gray"><i></i>Paused</span></div>
+      </div>
+
+      <div class="row">
+        <div class="glyph muted">◌</div>
+        <div>
+          <div class="title">Vimeo — Nuke Compositing 101</div>
+          <div class="sub">vimeo.com · 1080p MP4</div>
+        </div>
+        <div>
+          <div class="bar"><i style="width:0%"></i></div>
+          <div class="under">— MB/s</div>
+        </div>
+        <div class="num">—</div>
+        <div class="num speed">— MB/s</div>
+        <div><span class="badge gray"><i></i>Queued</span></div>
+      </div>
+
+      <div class="row">
+        <div class="glyph green">✓</div>
+        <div>
+          <div class="title">Sound design talk — full session</div>
+          <div class="sub">~/Downloads/Sound design talk.mp4</div>
+        </div>
+        <div>
+          <div class="bar green"><i style="width:100%"></i></div>
+          <div class="under">100% · done</div>
+        </div>
+        <div class="num">702 MB</div>
+        <div class="num speed">— MB/s</div>
+        <div><span class="badge green"><i></i>Done</span></div>
+      </div>
+
+      <div class="row">
+        <div class="glyph red">!</div>
+        <div>
+          <div class="title">Private video — 1a2b3c</div>
+          <div class="sub">youtube.com · unavailable</div>
+        </div>
+        <div>
+          <div class="bar red"><i style="width:0%"></i></div>
+          <div class="under">— MB/s</div>
+        </div>
+        <div class="num">—</div>
+        <div class="num speed">— MB/s</div>
+        <div><span class="badge red"><i></i>Failed</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="strip">
+  <div class="card">
+    <h3>Gauge color bands (dark)</h3>
+    <div class="strip" style="width:auto;padding:0;border:0;box-shadow:none;background:transparent;grid-template-columns:1fr 1fr 1fr;gap:12px">
+      <div class="demo"><svg style="width:22px;height:22px;color:var(--green)"><use href="#gauge"/></svg><span>0.0 MB/s</span><span class="u">idle</span></div>
+      <div class="demo"><svg style="width:22px;height:22px;color:var(--green)"><use href="#gauge"/></svg><span>4.3 MB/s</span><span class="u">low</span></div>
+      <div class="demo"><svg style="width:22px;height:22px;color:var(--amber)"><use href="#gauge"/></svg><span>24 MB/s</span><span class="u">mid</span></div>
+      <div class="demo"><svg style="width:22px;height:22px;color:var(--red)"><use href="#gauge"/></svg><span>64 MB/s</span><span class="u">high</span></div>
+    </div>
+  </div>
+  <div class="card light">
+    <h3>Speed column (light)</h3>
+    <div class="examples">
+      <div class="ex"><span class="k">Downloading</span><span class="v">4.2 MB/s</span></div>
+      <div class="ex"><span class="k">Paused / queued / done / failed</span><span class="v">— MB/s</span></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
