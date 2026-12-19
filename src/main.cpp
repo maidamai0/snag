@@ -282,6 +282,8 @@ int main(int argc, char **argv) {
     desc.theme = CUI_THEME_DARK;
     desc.accent = CUI_ACCENT_BLUE;
     desc.app_id = "io.github.maidamai0.Snag";
+    /* basic CJK glyphs from the system face; costs ~20 MB and a few ms */
+    desc.load_system_cjk = true;
     int rc = cui_app_run(&desc, frame, &state);
 
     jobs_shutdown();
