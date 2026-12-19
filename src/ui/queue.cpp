@@ -274,7 +274,7 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) 
             cui_text(ui, buf,
                      .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true, .tabular = true, .width = CUI_PX(68));
 
-            fmt_speed(buf, sizeof buf, j->speed);
+            fmt_speed(buf, sizeof buf, j->state == JOB_DOWNLOADING ? j->speed : 0);
             cui_text(ui, buf,
                      .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true, .tabular = true, .width = CUI_PX(74));
 
@@ -296,7 +296,9 @@ void ui_queue(cui_ctx *ui, app_ui *s) {
                .pad = 0, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 14, .elevation = CUI_ELEVATION_RAISED, .clip = true) {
         cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 12, .gap = 10,
                 .align = CUI_ALIGN_CENTER) {
-            cui_textf(ui, "↓ %.1f MB/s", total_speed(s) / 1e6);
+            double speed = total_speed(s);
+            if (speed > 0) cui_textf(ui, "↓ %.1f MB/s", speed / 1e6);
+            else cui_text(ui, "↓ —");
             cui_spacer(ui);
             cui_search(ui, "queue-search", s->search, sizeof s->search,
                        .placeholder = "Search downloads…",

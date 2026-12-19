@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.18)
-project(dlmanager VERSION 0.1.4 LANGUAGES C CXX)
+cmake_minimum_required(VERSION 3.28)
+project(dlmanager VERSION 0.1.5 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -13,7 +13,8 @@ include(FetchContent)
 FetchContent_Declare(cui
     GIT_REPOSITORY https://github.com/yappologistic/CUI.git
     GIT_TAG master
-    GIT_SHALLOW TRUE)
+    GIT_SHALLOW TRUE
+    EXCLUDE_FROM_ALL)
 set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(cui)

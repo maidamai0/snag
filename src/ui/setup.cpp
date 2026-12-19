@@ -92,7 +92,7 @@ void ui_setup_dialog(cui_ctx *ui, app_ui *s) {
     }
 
     cui_dialog(ui, "Install missing tools", &s->setup_open,
-               .description = desc, .width = 560) {
+               .description = desc, .width = 560, .persistent = true) {
         cui_column(ui, .width = CUI_FILL, .gap = 10) {
             for (int i = 0; i < s->tools.count; i++)
                 tool_card(ui, &s->tools.items[i]);

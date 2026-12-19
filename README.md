@@ -2,6 +2,7 @@
 
 Desktop download manager built with [CUI](https://github.com/yappologistic/CUI).
 It queues video and audio links and downloads them with `yt-dlp` + `aria2c`.
+Website: <https://maidamai0.github.io/snag/>
 
 ## Platforms
 
@@ -31,7 +32,7 @@ winget install Gyan.FFmpeg
 
 ## Build
 
-CMake 3.18+ and a C++20 compiler are required. CUI is fetched automatically.
+CMake 3.28+ and a C++20 compiler are required. CUI is fetched automatically.
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
