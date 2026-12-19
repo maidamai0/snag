@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Download Manager — UI mockup</title>
+<style>
+  :root {
+    --bg: #141417;
+    --surface: #1c1c20;
+    --raised: #232328;
+    --muted-surface: #2a2a30;
+    --border: #33333a;
+    --border-subtle: #2a2a30;
+    --fg: #f2f2f4;
+    --fg2: #b9b9c0;
+    --fg3: #8b8b94;
+    --accent: #6ba3ff;
+    --accent-strong: #a4c7ff;
+    --accent-subtle: rgba(107,163,255,.22);
+    --green: #6fdca6;
+    --amber: #f0c26a;
+    --red: #f07a72;
+    --r-ctrl: 10px;
+    --r-panel: 14px;
+    --r-surface: 18px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #0b0b0d;
+    color: var(--fg);
+    font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .window {
+    width: 1280px; height: 820px;
+    background: var(--bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-surface);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  .overlay-on .box { outline: 1px dashed rgba(107,163,255,.55); outline-offset: 1px; }
+  .overlay-on .box::before {
+    content: attr(data-cui);
+    position: absolute; top: -8px; left: 6px;
+    font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--accent-strong);
+    background: #0b0b0d;
+    padding: 2px 5px; border-radius: 4px;
+    border: 1px solid rgba(107,163,255,.35);
+    pointer-events: none; z-index: 5;
+  }
+  .box { position: relative; }
+
+  /* ---------- title bar ---------- */
+  .titlebar {
+    height: 46px;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex: none;
+  }
+  .mark { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); opacity: .9; }
+  .titlebar h1 { font-size: 13px; font-weight: 500; letter-spacing: .1px; }
+  .titlebar .spacer { flex: 1; }
+  .search {
+    width: 220px; height: 30px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-ctrl);
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; color: var(--fg3); font-size: 12px;
+  }
+  .toggle {
+    height: 30px; padding: 0 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-ctrl);
+    color: var(--fg2); font-size: 12px; cursor: pointer;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .toggle.on { background: var(--accent-subtle); border-color: rgba(107,163,255,.5); color: var(--accent-strong); }
+
+  /* ---------- add bar ---------- */
+  .addbar {
+    margin: 14px 16px 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-panel);
+    padding: 12px;
+    display: flex; gap: 10px; align-items: center;
+    flex: none;
+  }
+  .field {
+    flex: 1; height: 38px;
+    background: var(--raised); border: 1px solid var(--border);
+    border-radius: var(--r-ctrl);
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; color: var(--fg3); font-size: 13px;
+  }
+  .field.focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(107,163,255,.18); color: var(--fg2); }
+  .select {
+    height: 38px; padding: 0 12px; min-width: 150px;
+    background: var(--raised); border: 1px solid var(--border);
+    border-radius: var(--r-ctrl);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    color: var(--fg); font-size: 13px; cursor: pointer;
+  }
+  .select .chev { color: var(--fg3); font-size: 10px; }
+  .btn {
+    height: 38px; padding: 0 16px;
+    border-radius: var(--r-ctrl);
+    border: 1px solid var(--border);
+    background: var(--raised); color: var(--fg);
+    font: 500 13px/1 Inter, system-ui, sans-serif;
+    display: flex; align-items: center; gap: 8px; cursor: pointer;
+  }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #0b1526; }
+  .btn.ghost { background: transparent; }
+  .btn.sm { height: 30px; padding: 0 10px; font-size: 12px; }
+  .btn.danger { color: var(--red); border-color: rgba(240,122,114,.35); background: rgba(240,122,114,.08); }
+  .hint { color: var(--fg3); font-size: 11px; margin: 8px 2px 0; display: flex; gap: 6px; align-items: center; }
+  .kbd {
+    font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--muted-surface); border: 1px solid var(--border);
+    border-radius: 5px; padding: 2px 5px; color: var(--fg2);
+  }
+
+  /* ---------- main ---------- */
+  .main {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: minmax(0, 1fr) 356px;
+    gap: 12px;
+    padding: 12px 16px 0;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-panel);
+    display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex: none;
+  }
+  .panel-head h2 { font-size: 12px; font-weight: 500; color: var(--fg2); letter-spacing: .2px; }
+  .seg {
+    display: flex; background: var(--raised); border: 1px solid var(--border);
+    border-radius: 9px; padding: 2px; gap: 2px;
+  }
+  .seg span {
+    font-size: 11px; padding: 4px 9px; border-radius: 7px; color: var(--fg3);
+  }
+  .seg span.on { background: var(--muted-surface); color: var(--fg); }
+
+  /* ---------- table ---------- */
+  .thead, .trow {
+    display: grid;
+    grid-template-columns: 28px minmax(0,1fr) 150px 74px 66px 96px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+  }
+  .thead {
+    height: 32px; flex: none;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--fg3); font-size: 11px; letter-spacing: .2px;
+  }
+  .thead .sort { color: var(--fg2); }
+  .tbody { flex: 1; overflow: auto; }
+  .trow {
+    height: 56px;
+    border-bottom: 1px solid var(--border-subtle);
+    cursor: pointer;
+  }
+  .trow:hover { background: rgba(255,255,255,.03); }
+  .trow.sel { background: var(--accent-subtle); }
+  .trow .name { min-width: 0; }
+  .trow .name .t {
+    font-size: 13px; font-weight: 400; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .trow .name .s {
+    font-size: 11px; color: var(--fg3); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; margin-top: 2px;
+  }
+  .glyph {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--muted-surface); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--fg2); font-size: 11px;
+  }
+  .bar {
+    height: 5px; border-radius: 99px; background: var(--muted-surface);
+    overflow: hidden;
+  }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+  .bar.done > i { background: var(--green); }
+  .bar.err > i { background: var(--red); }
+  .bar.pause > i { background: var(--fg3); }
+  .pct { font-size: 11px; color: var(--fg2); margin-top: 5px; display: flex; justify-content: space-between; }
+  .num { font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; padding: 3px 8px; border-radius: 99px;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .badge.dl { color: var(--accent-strong); background: rgba(107,163,255,.14); }
+  .badge.merge { color: var(--amber); background: rgba(240,194,106,.14); }
+  .badge.queue { color: var(--fg2); background: var(--muted-surface); }
+  .badge.pause { color: var(--fg3); background: var(--muted-surface); }
+  .badge.done { color: var(--green); background: rgba(111,220,166,.14); }
+  .badge.err { color: var(--red); background: rgba(240,122,114,.14); }
+
+  /* ---------- detail ---------- */
+  .detail { overflow: auto; }
+  .thumb {
+    margin: 14px 14px 0;
+    height: 148px; border-radius: var(--r-panel);
+    background: linear-gradient(135deg, #262633, #1b1b22 60%, #232a33);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--fg3); font-size: 11px;
+  }
+  .d-body { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  .d-title { font-size: 15px; font-weight: 500; line-height: 1.35; }
+  .d-sub { font-size: 12px; color: var(--fg3); margin-top: 4px; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 10px; font-size: 12px; }
+  .kv dt { color: var(--fg3); }
+  .kv dd { color: var(--fg2); overflow-wrap: anywhere; }
+  .d-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .divider { height: 1px; background: var(--border-subtle); }
+  .log {
+    font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--fg3); background: var(--bg);
+    border: 1px solid var(--border-subtle); border-radius: 10px;
+    padding: 10px 12px; max-height: 118px; overflow: auto;
+  }
+  .log b { color: var(--fg2); font-weight: 400; }
+  .log .ok { color: var(--green); }
+
+  /* ---------- footer ---------- */
+  .footer {
+    flex: none;
+    height: 46px;
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 16px;
+    color: var(--fg3); font-size: 12px;
+    border-top: 1px solid var(--border-subtle);
+    margin-top: 12px;
+  }
+  .footer .stat { display: flex; align-items: center; gap: 6px; }
+  .footer .stat b { color: var(--fg2); font-weight: 500; }
+  .footer .spacer { flex: 1; }
+  .rate {
+    width: 120px; height: 5px; border-radius: 99px;
+    background: var(--muted-surface); position: relative;
+  }
+  .rate i { position: absolute; left: 0; top: 0; bottom: 0; width: 45%;
+    border-radius: 99px; background: var(--accent); }
+  .rate b { position: absolute; left: 45%; top: -4px; width: 12px; height: 12px;
+    margin-left: -6px; border-radius: 99px; background: #fff; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: absolute; right: 18px; bottom: 62px;
+    background: var(--raised); border: 1px solid var(--border);
+    border-radius: var(--r-panel);
+    padding: 10px 14px; font-size: 12px; color: var(--fg2);
+    display: flex; gap: 10px; align-items: center;
+    box-shadow: 0 8px 28px rgba(0,0,0,.45);
+  }
+  .toast .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green); }
+  .note { color: var(--fg3); font-size: 11px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="window" id="win">
+
+  <!-- title bar -->
+  <div class="titlebar box" data-cui="app chrome">
+    <div class="mark"></div>
+    <h1>Download Manager</h1>
+    <div class="spacer"></div>
+    <div class="search box" data-cui="cui_input">Search downloads…</div>
+    <div class="toggle" id="toggleOverlay" title="Show CUI component names">CUI names</div>
+  </div>
+
+  <!-- add bar -->
+  <div class="addbar box" data-cui="cui_row + cui_stack">
+    <div class="field focus box" data-cui="cui_input (URL)" style="flex:1">
+      https://www.youtube.com/watch?v=dQw4w9WgXcQ
+    </div>
+    <div class="select box" data-cui="cui_select">Best MP4 · 1080p <span class="chev">▾</span></div>
+    <div class="select box" data-cui="cui_select" style="min-width:190px">~/Downloads <span class="chev">▾</span></div>
+    <button class="btn primary box" data-cui="cui_button (primary)">Add to queue</button>
+  </div>
+  <div class="hint" style="margin: 8px 18px 0">
+    <span class="kbd">⏎</span> add <span class="kbd">⌘V</span> paste link <span class="kbd">⌘⇧P</span> pause all
+  </div>
+
+  <!-- main -->
+  <div class="main">
+
+    <!-- queue -->
+    <div class="panel box" data-cui="cui_table">
+      <div class="panel-head">
+        <h2>Queue</h2>
+        <div class="seg box" data-cui="cui_tabs (pill)">
+          <span class="on">All 7</span><span>Active</span><span>Done</span><span>Failed</span>
+        </div>
+        <div style="flex:1"></div>
+        <button class="btn sm ghost box" data-cui="cui_button">Pause all</button>
+        <button class="btn sm ghost box" data-cui="cui_button">Clear finished</button>
+      </div>
+
+      <div class="thead box" data-cui="cui_table_column">
+        <span></span>
+        <span class="sort">Name ▾</span>
+        <span>Progress</span>
+        <span>Size</span>
+        <span>Speed</span>
+        <span>Status</span>
+      </div>
+
+      <div class="tbody" id="tbody">
+        <!-- downloading -->
+        <div class="trow sel" data-row>
+          <div class="glyph">▶</div>
+          <div class="name">
+            <div class="t">Blender Studio — Sprite Fright (4K)</div>
+            <div class="s">youtube.com · 1080p MP4 · video + audio</div>
+          </div>
+          <div>
+            <div class="bar"><i style="width:62%"></i></div>
+            <div class="pct"><span>62%</span><span>00:42 left</span></div>
+          </div>
+          <div class="num">241 MB</div>
+          <div class="num">4.2 MB/s</div>
+          <div><span class="badge dl box" data-cui="cui_badge + dot"><i class="dot"></i>Downloading</span></div>
+        </div>
+
+        <!-- downloading 2 -->
+        <div class="trow" data-row>
+          <div class="glyph">▶</div>
+          <div class="name">
+            <div class="t">Kurzgesagt — The Egg</div>
+            <div class="s">youtube.com · audio only (m4a) · 128 kbps</div>
+          </div>
+          <div>
+            <div class="bar"><i style="width:18%"></i></div>
+            <div class="pct"><span>18%</span><span>03:10 left</span></div>
+          </div>
+          <div class="num">9.1 MB</div>
+          <div class="num">96 KB/s</div>
+          <div><span class="badge dl box" data-cui="cui_badge + dot"><i class="dot"></i>Downloading</span></div>
+        </div>
+
+        <!-- merging -->
+        <div class="trow" data-row>
+          <div class="glyph">⚙</div>
+          <div class="name">
+            <div class="t">Rust Conf 2026 — Keynote</div>
+            <div class="s">youtube.com · 1440p AV1 · merging with ffmpeg</div>
+          </div>
+          <div>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="pct"><span>Merging</span><span>ffmpeg</span></div>
+          </div>
+          <div class="num">1.21 GB</div>
+          <div class="num">—</div>
+          <div><span class="badge merge box" data-cui="cui_badge"><i class="dot"></i>Merging</span></div>
+        </div>
+
+        <!-- queued -->
+        <div class="trow" data-row>
+          <div class="glyph">⏸</div>
+          <div class="name">
+            <div class="t">Vimeo — Nuke Compositing 101</div>
+            <div class="s">vimeo.com · 1080p MP4 · #3 in queue</div>
+          </div>
+          <div>
+            <div class="bar"><i style="width:0%"></i></div>
+            <div class="pct"><span>Queued</span><span>—</span></div>
+          </div>
+          <div class="num">—</div>
+          <div class="num">—</div>
+          <div><span class="badge queue box" data-cui="cui_badge"><i class="dot"></i>Queued</span></div>
+        </div>
+
+        <!-- paused -->
+        <div class="trow" data-row>
+          <div class="glyph">⏸</div>
+          <div class="name">
+            <div class="t">Documentary — Part 2</div>
+            <div class="s">archive.org · 720p MP4 · paused by you</div>
+          </div>
+          <div>
+            <div class="bar pause"><i style="width:41%"></i></div>
+            <div class="pct"><span>41%</span><span>paused</span></div>
+          </div>
+          <div class="num">388 MB</div>
+          <div class="num">—</div>
+          <div><span class="badge pause box" data-cui="cui_badge"><i class="dot"></i>Paused</span></div>
+        </div>
+
+        <!-- done -->
+        <div class="trow" data-row>
+          <div class="glyph">✓</div>
+          <div class="name">
+            <div class="t">Sound design talk — full session</div>
+            <div class="s">~/Downloads/Sound design talk.mp4</div>
+          </div>
+          <div>
+            <div class="bar done"><i style="width:100%"></i></div>
+            <div class="pct"><span>Done</span><span>1m 12s</span></div>
+          </div>
+          <div class="num">702 MB</div>
+          <div class="num">—</div>
+          <div><span class="badge done box" data-cui="cui_badge"><i class="dot"></i>Done</span></div>
+        </div>
+
+        <!-- error -->
+        <div class="trow" data-row>
+          <div class="glyph" style="color:var(--red)">!</div>
+          <div class="name">
+            <div class="t">Private video — 1a2b3c</div>
+            <div class="s">youtube.com · this video is private (403)</div>
+          </div>
+          <div>
+            <div class="bar err"><i style="width:0%"></i></div>
+            <div class="pct"><span>Failed</span><span>—</span></div>
+          </div>
+          <div class="num">—</div>
+          <div class="num">—</div>
+          <div><span class="badge err box" data-cui="cui_badge"><i class="dot"></i>Error</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- detail -->
+    <div class="panel detail box" data-cui="cui_card / detail pane">
+      <div class="thumb box" data-cui="thumbnail (cui_image)">
+        thumbnail · 16:9 preview
+      </div>
+      <div class="d-body">
+        <div>
+          <div class="d-title">Blender Studio — Sprite Fright (4K)</div>
+          <div class="d-sub">Selected row · 2 files: video 1080p + audio 128k</div>
+        </div>
+
+        <dl class="kv box" data-cui="cui_column">
+          <dt>Source</dt><dd>youtube.com/watch?v=dQw4w9WgXcQ</dd>
+          <dt>Format</dt><dd>137+140 · mp4 (h264 + m4a)</dd>
+          <dt>Output</dt><dd>~/Downloads/Sprite Fright.mp4</dd>
+          <dt>Backend</dt><dd>yt-dlp 2026.10.26 · aria2c -x16</dd>
+          <dt>Parts</dt>
+          <dd>
+            <div class="bar" style="width:150px"><i style="width:100%"></i></div>
+            <div class="note" style="margin-top:4px">video 62% · audio 100%</div>
+          </dd>
+        </dl>
+
+        <div class="d-actions box" data-cui="cui_row">
+          <button class="btn sm primary">Pause</button>
+          <button class="btn sm">Open folder</button>
+          <button class="btn sm danger">Cancel</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div>
+          <div class="d-sub" style="margin-bottom:8px">Output</div>
+          <div class="log box" data-cui="log view (cui_text in scroll)">
+            <div><b>[download]</b> 137+140 · 241 MB / 388 MB · 4.2 MB/s</div>
+            <div><b>[aria2c]</b> 16 connections · resume on</div>
+            <div><b>dest</b> ~/Downloads/Sprite Fright.f137.mp4</div>
+            <div class="ok">[download] audio 140 finished</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- footer -->
+  <div class="footer box" data-cui="status bar">
+    <div class="stat">2 <span>downloading</span></div>
+    <div class="stat">1 <span>queued</span></div>
+    <div class="stat">1 <span>paused</span></div>
+    <div class="stat">1 <span>done</span></div>
+    <div class="stat" style="color:var(--red)">1 <span>failed</span></div>
+    <div class="spacer"></div>
+    <div class="stat">↓ <b>4.3 MB/s</b></div>
+    <div class="stat">limit
+      <div class="rate"><i></i><b></b></div>
+      <b>10 MB/s</b>
+    </div>
+  </div>
+
+  <div class="toast box" data-cui="cui_toast">
+    <i class="dot"></i> Sound design talk — full session finished
+  </div>
+</div>
+
+<script>
+  const win = document.getElementById('win');
+  document.getElementById('toggleOverlay').addEventListener('click', e => {
+    win.classList.toggle('overlay-on');
+    e.currentTarget.classList.toggle('on', win.classList.contains('overlay-on'));
+  });
+  document.querySelectorAll('[data-row]').forEach(r => {
+    r.addEventListener('click', () => {
+      document.querySelectorAll('[data-row]').forEach(x => x.classList.remove('sel'));
+      r.classList.add('sel');
+    });
+  });
+</script>
+</body>
+</html>
