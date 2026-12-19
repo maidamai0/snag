@@ -9,6 +9,12 @@
 #include "ui.h"
 #include "cui_cpp.h"
 
+/* CUI sizes a wrapping text node by its longest word, so a long URL or path
+   would widen its row past the fixed 356 pt pane. Fixed widths inside the
+   pane make it wrap between characters instead. */
+#define FACT_VALUE_W 190
+#define LOG_TEXT_W 274
+
 /**
  * \brief Texture cache for the selected job's thumbnail (one entry).
  */
@@ -77,7 +83,7 @@ static bool thumb_sync(cui_ctx *ui, const char *path) {
 static void kv(cui_ctx *ui, const char *key, const char *value) {
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_START) {
         cui_text(ui, key, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true, .width = CUI_PX(96));
-        cui_text(ui, value, .color = CUI_COLOR_TEXT_SECONDARY);
+        cui_text(ui, value, .color = CUI_COLOR_TEXT_SECONDARY, .width = CUI_PX(FACT_VALUE_W));
     }
 }
 
@@ -138,7 +144,7 @@ static void detail_error(cui_ctx *ui, const job *j) {
     if (j->state != JOB_FAILED || !j->error[0]) return;
     cui_column(ui, .width = CUI_FILL, .pad = 10,
                .bg = CUI_COLOR_BACKGROUND, .border = 1, .radius = 10) {
-        cui_text(ui, j->error, .color = CUI_COLOR_DANGER);
+        cui_text(ui, j->error, .color = CUI_COLOR_DANGER, .width = CUI_PX(LOG_TEXT_W));
     }
 }
 
@@ -152,10 +158,11 @@ static void detail_output(cui_ctx *ui, const job *j) {
                    .bg = CUI_COLOR_BACKGROUND, .border = 1, .radius = 10) {
             if (j->log_count == 0)
                 cui_text(ui, "waiting for output…", .font = CUI_FONT_MONO,
-                         .color = CUI_COLOR_TEXT_MUTED);
+                         .color = CUI_COLOR_TEXT_MUTED, .width = CUI_PX(LOG_TEXT_W));
             for (int i = 0; i < j->log_count; i++)
                 cui_text(ui, j->log[i], .font = CUI_FONT_MONO,
-                         .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
+                         .color = CUI_COLOR_TEXT_MUTED, .width = CUI_PX(LOG_TEXT_W),
+                         .line_height = 1.35f);
         }
     }
 }
