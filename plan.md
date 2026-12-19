@@ -1,13 +1,13 @@
-# Download Manager — Plan v1
+# Snag — Plan v1
 
 ## Goal
 
-A desktop download manager in C99. CUI draws the window. yt-dlp resolves each
+A desktop download manager in C++20. CUI (C library, latest master via
+CMake FetchContent) draws the window. yt-dlp resolves each
 link and runs aria2c as its file downloader. ffmpeg merges video and audio, as
 yt-dlp already does.
 
-UI is fixed by `ui/mockup-sidebar.html` (approved). The old `ui/mockup.html`
-is kept for history.
+UI is fixed by `ui/mockup.html`, kept in step with the app.
 
 ## Assumptions
 
@@ -90,20 +90,32 @@ reordering need a single aria2 RPC daemon. That is the later step, not v1.
 ## Files
 
 ```
-CMakeLists.txt          FetchContent CUI v1.5.0, one target
-src/main.c              app desc, frame loop, wake, shutdown join
-src/jobs.h / jobs.c     job table, mutex, manager thread, concurrency cap
-src/ytdlp.h / ytdlp.c   argv build, fork/exec, line parse, signal helpers
-src/state.h / state.c   queue + settings file, load and save
-src/ui/addbar.c         Add download dialog: link, format, folder, Enter submit
-src/ui/queue.c          table, header search, speed, row quick actions and menu
-src/ui/detail.c         thumbnail, meta, actions, log pane
-src/ui/chrome.c         sidebar: state filters with colored icons and counts, Settings
-src/ui/mac_theme.c      syncs the macOS title bar and background with the theme
-```
+CMakeLists.txt          FetchContent latest CUI (git master), C++20 app, tests
+src/main.cpp            app desc, frame loop, theme and settings wiring
+src/jobs.h / jobs.cpp   job table, mutex, manager thread, concurrency cap, thumbnails
+src/ytdlp.h / ytdlp.cpp argv build, fork/exec, line parse, signal helpers
+src/store.h / store.cpp queue + settings TSV files, load and save
+src/ui/ui.h             screen state and panel entry points
+src/ui/cui_cpp.h        C++20 forms of CUI's named-argument and block macros
+src/ui/addbar.cpp       Add download dialog: link, format, folder
+src/ui/queue.cpp        header controls, job list, row quick actions and menu
+src/ui/detail.cpp       thumbnail, facts, actions, log pane
+src/ui/sidebar.cpp      sidebar: filters with colored icons, counts, Settings
+src/ui/settings.cpp     settings dialog: appearance, folder, concurrency, limit
+src/platform/mac_theme.h        window chrome theme hooks
+src/platform/macos/mac_theme.cpp  AppKit title bar and background sync
+src/platform/generic/mac_theme.cpp  fallback hooks
+tests/test_jobs.cpp     headless manager test against a local HTTP server
+ui/mockup.html  current visual mockup
+assets/macos/   Info.plist template, AppIcon.icns
+assets/linux/   desktop entry and icon
+assets/windows/ app.rc and AppIcon.ico
+.github/workflows/build.yml  CI: build + CPack on macOS, Linux, Windows
 
-The queue file is line-oriented text (`~/.config/dlmanager/queue.tsv`). No JSON
-parser, no dependency. It saves on every state change and on exit.
+Settings are key/value text (`~/.config/dlmanager/settings.tsv`). The queue is a
+small versioned binary snapshot (`~/.config/dlmanager/queue.bin`): magic, count,
+then length-prefixed records; no parser library, no escaping, no dependency. It
+saves on every state change and on exit. An old queue.tsv is migrated once.
 
 ## Milestones
 
@@ -124,6 +136,26 @@ theme (light, dark, or follow the system).
 **M5 — Polish.** Keyboard: paste-anywhere to add, pause all, clear finished.
 Error text in the detail pane. Search field filters the table.
 
+## Runtime dependencies
+
+`yt-dlp` and `aria2c` on PATH (downloads), `ffmpeg` on PATH (merging and
+the thumbnail conversion), `curl` on PATH (thumbnail fetch). A missing
+yt-dlp shows "yt-dlp not found on PATH" on the row; a missing curl or ffmpeg
+leaves the thumbnail placeholder.
+
+## Deferred — robust downloads (long-term optimization)
+
+Not in the current round; schedule as a separate task:
+- More format presets (best available, 1080p, 720p, audio m4a/mp3, custom
+  format string) and drop the hard-coded `format < 3` checks.
+- Automatic retry with backoff for transient failures (network, TLS, expired
+  URLs), keeping the `.part` file so yt-dlp resumes.
+- Fallback from aria2c to yt-dlp's native downloader when aria2c fails, and
+  `--merge-output-format mp4/mkv` so vp9/av1 merges do not fail.
+- Startup check for `yt-dlp`, `aria2c`, `ffmpeg`, `curl` with one clear message.
+- Optional later: per-link format probing (`yt-dlp` on paste), playlists,
+  multiple links, browser cookies for login-only sites.
+
 ## Risks
 
 - Modal dialogs and native file pickers come from CUI (`cui_dialogs`). Confirm
@@ -136,5 +168,5 @@ Error text in the detail pane. Search field filters the table.
 ## Decisions I am making unless you object
 
 - Pause uses signals, not kill-and-restart. Faster, keeps the connection.
-- State file is plain text, not JSON. Keeps the zero-dependency build.
+- Settings stay plain TSV; the queue is a small binary snapshot. No dependency.
 - No plugin loading, no config beyond the settings above.

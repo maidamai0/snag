@@ -1,31 +1,127 @@
-cmake_minimum_required(VERSION 3.14)
-project(dlmanager C)
+cmake_minimum_required(VERSION 3.18)
+project(dlmanager VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# CUI is vendored at third_party/CUI, pinned to a release tag.
+set(APP_ID "io.github.maidamai0.Snag")
+
+# CUI: always track the latest master; it is under active development.
+include(FetchContent)
+FetchContent_Declare(cui
+    GIT_REPOSITORY https://github.com/yappologistic/CUI.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE)
 set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/CUI)
+FetchContent_MakeAvailable(cui)
+
+find_package(Threads REQUIRED)
+
+if(APPLE)
+    set(THEME_SOURCES src/platform/macos/mac_theme.cpp)
+    set(CORE_PLATFORM_SOURCES
+        src/platform/macos/platform.cpp
+        src/platform/unix/process.cpp)
+elseif(WIN32)
+    set(THEME_SOURCES src/platform/generic/mac_theme.cpp)
+    set(CORE_PLATFORM_SOURCES
+        src/platform/windows/platform.cpp
+        src/platform/windows/process.cpp)
+else()
+    set(THEME_SOURCES src/platform/generic/mac_theme.cpp)
+    set(CORE_PLATFORM_SOURCES
+        src/platform/linux/platform.cpp
+        src/platform/unix/process.cpp)
+endif()
+
+add_library(dlcore STATIC
+    src/jobs.cpp
+    src/store.cpp
+    src/ytdlp.cpp
+    ${CORE_PLATFORM_SOURCES}
+)
+target_include_directories(dlcore PUBLIC src)
+target_link_libraries(dlcore PUBLIC Threads::Threads)
 
 add_executable(dlmanager
-    src/main.c
-    src/jobs.c
-    src/store.c
-    src/ytdlp.c
-    src/ui/chrome.c
-    src/ui/addbar.c
-    src/ui/queue.c
-    src/ui/detail.c
-    src/ui/settings.c
-    src/ui/mac_theme.c
+    src/main.cpp
+    src/ui/sidebar.cpp
+    src/ui/addbar.cpp
+    src/ui/queue.cpp
+    src/ui/detail.cpp
+    src/ui/settings.cpp
+    ${THEME_SOURCES}
 )
 target_include_directories(dlmanager PRIVATE src)
-target_link_libraries(dlmanager PRIVATE cui::cui)
+target_link_libraries(dlmanager PRIVATE dlcore cui::cui)
 cui_app_target(dlmanager)
 
+if(APPLE)
+    set_source_files_properties(assets/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(dlmanager PRIVATE assets/macos/AppIcon.icns)
+    set_target_properties(dlmanager PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME "Snag"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/assets/macos/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME "Snag"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${APP_ID}"
+        MACOSX_BUNDLE_ICON_FILE "AppIcon.icns"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_COPYRIGHT "tonghaoyuan"
+    )
+    # ad-hoc signature so Finder and Gatekeeper accept the locally built bundle
+    add_custom_command(TARGET dlmanager POST_BUILD
+        COMMAND codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:dlmanager>"
+        VERBATIM)
+elseif(WIN32)
+    target_sources(dlmanager PRIVATE assets/windows/app.rc)
+    target_include_directories(dlmanager PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/assets/windows)
+    target_link_libraries(dlmanager PRIVATE shell32)
+    set_target_properties(dlmanager PROPERTIES OUTPUT_NAME "snag")
+else()
+    set_target_properties(dlmanager PROPERTIES OUTPUT_NAME "snag")
+endif()
+
+# Install rules. macOS installs the .app bundle, Windows the .exe plus icon
+# resource, Linux the binary plus desktop entry and icon.
+if(APPLE)
+    install(TARGETS dlmanager BUNDLE DESTINATION .)
+elseif(WIN32)
+    install(TARGETS dlmanager RUNTIME DESTINATION .)
+else()
+    install(TARGETS dlmanager RUNTIME DESTINATION bin)
+    install(FILES assets/linux/${APP_ID}.desktop DESTINATION share/applications)
+    install(FILES assets/linux/${APP_ID}.png DESTINATION share/icons/hicolor/256x256/apps)
+endif()
+
+# CPack: DMG + ZIP on macOS, ZIP on Windows, TGZ + DEB on Linux.
+set(CPACK_PACKAGE_NAME "Snag")
+set(CPACK_PACKAGE_VENDOR "tonghaoyuan")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Snag: desktop download manager using yt-dlp and aria2c")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Snag")
+if(APPLE)
+    set(CPACK_GENERATOR "DragNDrop;ZIP")
+    set(CPACK_DMG_VOLUME_NAME "Snag")
+    set(CPACK_PACKAGE_FILE_NAME "Snag-${PROJECT_VERSION}-macOS")
+elseif(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+    set(CPACK_PACKAGE_FILE_NAME "Snag-${PROJECT_VERSION}-win64")
+else()
+    set(CPACK_GENERATOR "TGZ;DEB")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "tonghaoyuan <yuantonghao@gmail.com>")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libx11-6, libgl1")
+    set(CPACK_PACKAGE_FILE_NAME "Snag-${PROJECT_VERSION}-linux")
+endif()
+include(CPack)
+
 # Headless manager test. Needs network and the real yt-dlp + aria2c.
-add_executable(test_jobs tests/test_jobs.c src/jobs.c src/store.c src/ytdlp.c)
-target_include_directories(test_jobs PRIVATE src)
-target_link_libraries(test_jobs PRIVATE cui::cui)
+# POSIX only for now; it drives shell commands and process signals.
+if(NOT WIN32)
+    add_executable(test_jobs tests/test_jobs.cpp)
+    target_link_libraries(test_jobs PRIVATE dlcore)
+endif()

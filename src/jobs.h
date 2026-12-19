@@ -6,8 +6,7 @@
  * thread only reads a copy taken with jobs_snapshot(). All public functions
  * below are safe to call from the window thread.
  */
-#ifndef DL_JOBS_H
-#define DL_JOBS_H
+#pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -15,7 +14,9 @@
 #define DL_MAX_JOBS 128
 #define DL_SETTINGS_OUT_DIR 256
 
-/** User settings. Persisted in ~/.config/dlmanager/settings.tsv. */
+/**
+ * \brief User settings. Persisted in ~/.config/dlmanager/settings.tsv.
+ */
 typedef struct {
     char out_dir[DL_SETTINGS_OUT_DIR];
     int concurrency;        /**< jobs that may run at once, 1..8 */
@@ -25,6 +26,9 @@ typedef struct {
 #define DL_LOG_LINES 4
 #define DL_LOG_LEN 160
 
+/**
+ * \brief Job lifecycle states. The numeric values are saved in queue.tsv.
+ */
 typedef enum {
     JOB_QUEUED = 0,
     JOB_DOWNLOADING,
@@ -34,15 +38,29 @@ typedef enum {
     JOB_FAILED,
 } job_state;
 
-/** One selectable output format. The selector is yt-dlp's -f value. */
+/**
+ * \brief One selectable output format. The selector is yt-dlp's -f value.
+ */
 typedef struct {
     const char *label;
     const char *selector;
     bool merge;
 } dl_format;
 
+/**
+ * \brief The selectable output formats.
+ *
+ * \param count optional; receives the number of formats
+ * \return static array valid for the life of the process
+ */
 const dl_format *jobs_formats(int *count);
 
+/**
+ * \brief One download row. Fields marked unknown use -1.
+ *
+ * \c id stays the same for the life of the row; control calls use it, never
+ * the row index, because a row can be removed while its child still runs.
+ */
 typedef struct {
     int id;                 /**< stable for the life of the job; control calls use it */
     char url[384];
@@ -65,6 +83,9 @@ typedef struct {
     int log_count;
 } job;
 
+/**
+ * \brief A snapshot of the job table handed to the window thread.
+ */
 typedef struct {
     job items[DL_MAX_JOBS];
     int count;
@@ -72,52 +93,125 @@ typedef struct {
     char last_done_title[160];
 } job_list;
 
-/** Start the manager thread. Call once at startup. */
-void jobs_init(void);
-
-/** Label shown in the status badge for a state. */
-const char *job_state_label(job_state s);
-
-/** Stop the manager thread and kill any running child. Call before destroy. */
-void jobs_shutdown(void);
 
 /**
- * Queue a new job. Returns its id, or -1 when the queue is full or the same
- * url is already live in that folder (two writers would clobber the files).
+ * \brief Load settings and queue from disk and start the manager thread.
+ *
+ * Call once at startup, before any other job function. Jobs that were
+ * downloading or queued when the app closed come back paused.
+ */
+void jobs_init(void);
+
+/**
+ * \brief Stop the manager thread, save state and kill any running child.
+ *
+ * Call once at shutdown, before destroying the window. Join and save happen
+ * here, so no job function may be called afterwards.
+ */
+void jobs_shutdown(void);
+
+
+/**
+ * \brief Label shown in the status badge, rows and the detail pane.
+ */
+const char *job_state_label(job_state s);
+
+/**
+ * \brief Append one line to the job's log ring, keeping the last lines.
+ *
+ * Manager thread only; the ring holds DL_LOG_LINES lines.
+ */
+void job_log_add(job *j, const char *line);
+
+
+/**
+ * \brief Queue a new job.
+ *
+ * \param url page or media URL yt-dlp understands
+ * \param format index into jobs_formats(); out-of-range values fall back to 0
+ * \param dir output folder; stored as given, "~" expanded when spawned
+ * \return the new job id (> 0), or -1 when the queue is full or the same url
+ *         is already live in that folder (two writers would clobber files)
  */
 int jobs_add(const char *url, int format, const char *dir);
 
-/** Stop a running job's process group. Resumable. */
+/**
+ * \brief Stop a running job's process group with SIGSTOP.
+ *
+ * No-op unless the job is downloading or merging and has a child. The part
+ * file and the aria2 control file stay intact, so resuming is cheap.
+ */
 void jobs_pause(int id);
 
-/** Let a paused job continue. */
+/**
+ * \brief Let a paused job continue.
+ *
+ * With a live child this sends SIGCONT. A paused job restored from disk has
+ * no child, so it is queued again. If another active job writes the same url
+ * into the same folder, resuming is ignored to keep the output files sound.
+ */
 void jobs_resume(int id);
 
-/** Kill the job's process group, delete its part file, drop the row. */
+/**
+ * \brief Kill the job's process group, delete its part files and drop the row.
+ *
+ * The id is invalid after this call. Safe when the child already exited.
+ */
 void jobs_cancel(int id);
 
-/** Put a failed or paused job back in the queue. Keeps the part file. */
+/**
+ * \brief Requeue a failed or paused job; the part file is kept for resume.
+ *
+ * No-op for other states. A live paused child is killed first; the queued
+ * job starts again on a later manager tick.
+ */
 void jobs_retry(int id);
 
-/** Copy the current settings for the window thread. */
-void jobs_get_settings(dl_settings *out);
-
-/** Replace the settings. Applied at once, saved on the next manager tick. */
-void jobs_set_settings(const dl_settings *s);
-
-/** Change only the theme setting (0 light, 1 dark, 2 system) and save it. */
-void jobs_set_theme(int theme);
-
-/** Per-job speed limit in bytes per second; 0 removes it. Takes effect on the next start. */
-void jobs_set_limit(double bytes_per_s);
-
-/** Pause every running job. */
+/**
+ * \brief Pause every running job that has a live child.
+ */
 void jobs_pause_all(void);
 
-/** Drop every finished (done or failed) row. */
+/**
+ * \brief Drop every finished (done or failed) row.
+ */
 void jobs_clear_finished(void);
 
-/** Copy the job table for the window thread to draw. */
+
+/**
+ * \brief Copy the current settings for the window thread.
+ *
+ * Never fails; writes the whole struct into out.
+ */
+void jobs_get_settings(dl_settings *out);
+
+/**
+ * \brief Replace the settings, clamping every value to its valid range.
+ *
+ * Applied at once; the manager thread saves the file on its next tick.
+ */
+void jobs_set_settings(const dl_settings *s);
+
+/**
+ * \brief Change only the theme setting and schedule a save.
+ *
+ * \param theme 0 light, 1 dark, 2 follow the system; other values give 2
+ */
+void jobs_set_theme(int theme);
+
+/**
+ * \brief Per-job speed limit in bytes per second; 0 removes it.
+ *
+ * Takes effect on the next job start, not on a running download.
+ */
+void jobs_set_limit(double bytes_per_s);
+
+
+/**
+ * \brief Copy the job table for the window thread to draw.
+ *
+ * Copies under the manager lock; the copy has no pointers into live state.
+ */
 void jobs_snapshot(job_list *out);
 
 /**
@@ -129,10 +223,10 @@ void jobs_snapshot(job_list *out);
  */
 void dl_utf8_copy(char *dst, size_t cap, const char *src);
 
-/** Cache file path for a url's thumbnail. Same url gives the same path. */
+/**
+ * \brief Cache file path for a url's thumbnail. Same url gives the same path.
+ *
+ * The path lives in the config directory. out is empty when HOME is unset.
+ */
 void jobs_thumb_path(const char *url, char *out, size_t cap);
 
-/** Append one line to the job's log ring. Called from the manager thread. */
-void job_log_add(job *j, const char *line);
-
-#endif /* DL_JOBS_H */

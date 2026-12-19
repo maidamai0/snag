@@ -1,0 +1,54 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macos
+          - os: ubuntu-latest
+            name: linux
+          - os: windows-latest
+            name: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libgl-dev
+      - name: Configure (Unix)
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build (Unix)
+        if: runner.os != 'Windows'
+        run: cmake --build build
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --build build --config Release
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        run: cmake --build build --target package
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --build build --config Release --target package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dlmanager-${{ matrix.name }}
+          path: |
+            build/*.dmg
+            build/*.zip
+            build/*.tar.gz
+            build/*.deb
+            build/Release/*.zip

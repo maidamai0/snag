@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Snag
+Comment=Quick download manager using yt-dlp and aria2c
+Exec=snag
+Icon=io.github.maidamai0.Snag
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=io.github.maidamai0.Snag
