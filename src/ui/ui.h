@@ -8,6 +8,7 @@
 #include <cui/cui.h>
 #include <stdbool.h>
 
+#include "deps.h"
 #include "jobs.h"
 
 /**
@@ -47,6 +48,12 @@ typedef struct {
     bool want_save_settings;
     dl_settings editing;        /**< the dialog's working copy */
     char out_dir[DL_SETTINGS_OUT_DIR];  /**< current settings, mirrored each frame */
+
+    /* setup dialog for missing external tools */
+    dl_tool_status tools;       /**< last dependency scan */
+    bool setup_open;            /**< the setup dialog is being drawn */
+    bool want_setup;            /**< sidebar asked to re-scan and open the dialog */
+    bool want_check_tools;      /**< Check again was clicked */
 
     /* add dialog */
     bool add_open;              /**< the add dialog is being drawn */
@@ -92,6 +99,14 @@ void ui_queue(cui_ctx *ui, app_ui *s);
  */
 void ui_detail(cui_ctx *ui, app_ui *s);
 
+
+/**
+ * \brief Draw the setup dialog while s->setup_open is true.
+ *
+ * Lists required tools with Found or Missing status and the platform install
+ * command for missing ones. Check again sets want_check_tools; Later closes.
+ */
+void ui_setup_dialog(cui_ctx *ui, app_ui *s);
 
 /**
  * \brief Draw the Add download dialog while s->add_open is true.

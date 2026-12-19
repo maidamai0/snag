@@ -115,6 +115,13 @@ void ui_sidebar(cui_ctx *ui, app_ui *s) {
 
         cui_spacer(ui);
         cui_separator(ui);
+        if (s->tools.missing > 0) {
+            char badge[16];
+            snprintf(badge, sizeof badge, "%d", s->tools.missing);
+            if (nav_item(ui, "Setup", CUI_ICON_CIRCLE_ALERT, badge,
+                         CUI_COLOR_WARNING, false))
+                s->want_setup = true;
+        }
         if (nav_item(ui, "Settings", CUI_ICON_SETTINGS, NULL,
                      CUI_COLOR_TEXT_MUTED, false))
             s->want_settings = true;

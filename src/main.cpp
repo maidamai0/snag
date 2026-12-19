@@ -9,6 +9,7 @@
 #include <string.h>
 #include <filesystem>
 
+#include "deps.h"
 #include "jobs.h"
 #include "platform/mac_theme.h"
 #include "platform/platform.h"
@@ -165,6 +166,22 @@ static void handle_wants(cui_ctx *ui, app_ui *s) {
         s->want_save_settings = false;
         jobs_set_settings(&s->editing);
     }
+    if (s->want_setup) {
+        s->want_setup = false;
+        deps_check(&s->tools);
+        if (s->tools.missing > 0) s->setup_open = true;
+        else cui_toast(ui, "All tools installed", .tone = CUI_TONE_SUCCESS);
+    }
+    if (s->want_check_tools) {
+        s->want_check_tools = false;
+        deps_check(&s->tools);
+        if (s->tools.missing == 0) {
+            s->setup_open = false;
+            cui_toast(ui, "All tools installed", .tone = CUI_TONE_SUCCESS);
+        } else {
+            cui_toast(ui, "Some tools are still missing", .tone = CUI_TONE_WARNING);
+        }
+    }
     if (s->want_pause_all) jobs_pause_all();
     if (s->want_clear_finished) jobs_clear_finished();
     if (s->want_pause >= 0 && s->want_pause < view->count)
@@ -220,10 +237,11 @@ static void frame(cui_ctx *ui, void *user) {
 
     draw_frame(ui, s);
     ui_settings_dialog(ui, s);
+    ui_setup_dialog(ui, s);
     if (s->add_open && !s->add_was_open) s->add_seq++;
     s->add_was_open = s->add_open;
     ui_add_dialog(ui, s);
-    if (!s->settings_open && !s->add_open) handle_shortcuts(ui, s);
+    if (!s->settings_open && !s->add_open && !s->setup_open) handle_shortcuts(ui, s);
 
     handle_wants(ui, s);
     wake_if_busy(ui, view);
@@ -246,6 +264,8 @@ int main(int argc, char **argv) {
     state.want_pause = state.want_resume = state.want_retry = state.want_cancel = -1;
     state.want_open = -1;
     state.theme_mode = -1;
+    deps_check(&state.tools);
+    state.setup_open = state.tools.missing > 0;
     jobs_init();
     const char *limit = getenv("DL_LIMIT");   /* bytes/s, for manual testing */
     if (limit) jobs_set_limit(strtod(limit, NULL));

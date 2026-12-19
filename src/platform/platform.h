@@ -36,6 +36,26 @@ bool platform_config_dir(char *out, size_t cap);
 void platform_setup_tool_path(void);
 
 /**
+ * \brief Find one tool on PATH.
+ *
+ * Windows also tries the usual executable extensions such as .exe.
+ *
+ * \param name tool name without extension, e.g. "yt-dlp"
+ * \param out receives the absolute executable path
+ * \param cap capacity of out
+ * \return true when an executable was found
+ */
+bool platform_find_tool(const char *name, char *out, size_t cap);
+
+/**
+ * \brief Platform-specific install command for one required tool.
+ *
+ * \param tool tool name, e.g. "yt-dlp", "aria2c", "ffmpeg" or "curl"
+ * \return static command string for this platform
+ */
+const char *platform_install_command(const char *tool);
+
+/**
  * \brief Reveal a file or folder in the system file manager.
  *
  * \param path file or folder to reveal

@@ -38,6 +38,7 @@ else()
 endif()
 
 add_library(dlcore STATIC
+    src/deps.cpp
     src/jobs.cpp
     src/store.cpp
     src/ytdlp.cpp
@@ -53,6 +54,7 @@ add_executable(dlmanager
     src/ui/queue.cpp
     src/ui/detail.cpp
     src/ui/settings.cpp
+    src/ui/setup.cpp
     ${THEME_SOURCES}
 )
 target_include_directories(dlmanager PRIVATE src)

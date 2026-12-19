@@ -99,6 +99,62 @@ void platform_setup_tool_path(void) {
 }
 
 /**
+ * \brief Convert a UTF-16 string to UTF-8, false when it does not fit.
+ */
+static bool utf8_from_w(const std::wstring &w, char *out, size_t cap) {
+    if (cap == 0) return false;
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, out, (int)cap, NULL, NULL);
+    return n > 0;
+}
+
+/**
+ * \brief Search PATH directories for an executable with a common extension.
+ */
+bool platform_find_tool(const char *name, char *out, size_t cap) {
+    DWORD len = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    if (len == 0) return false;
+    std::wstring path(len, L'\0');
+    DWORD got = GetEnvironmentVariableW(L"PATH", path.data(), len);
+    if (got == 0 || got >= len) return false;
+    path.resize(got);
+
+    std::wstring wname = w_from_utf8(name);
+    if (wname.empty()) return false;
+    size_t start = 0;
+    while (start <= path.size()) {
+        size_t end = path.find(L';', start);
+        if (end == std::wstring::npos) end = path.size();
+        std::wstring dir = path.substr(start, end - start);
+        if (!dir.empty()) {
+            while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/'))
+                dir.pop_back();
+            const wchar_t *exts[] = { L".exe", L"" };
+            for (const wchar_t *ext : exts) {
+                std::wstring cand = dir + L"\\" + wname + ext;
+                DWORD attrs = GetFileAttributesW(cand.c_str());
+                if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                    if (utf8_from_w(cand, out, cap)) return true;
+                }
+            }
+        }
+        if (end == path.size()) break;
+        start = end + 1;
+    }
+    return false;
+}
+
+/**
+ * \brief WinGet install command for one tool.
+ */
+const char *platform_install_command(const char *tool) {
+    if (strcmp(tool, "yt-dlp") == 0) return "winget install yt-dlp.yt-dlp";
+    if (strcmp(tool, "aria2c") == 0) return "winget install aria2.aria2";
+    if (strcmp(tool, "ffmpeg") == 0) return "winget install Gyan.FFmpeg";
+    if (strcmp(tool, "curl") == 0) return "winget install cURL.cURL";
+    return "";
+}
+
+/**
  * \brief Open Explorer with the file selected, or on the folder itself.
  */
 void platform_reveal(const char *path, bool select_file) {

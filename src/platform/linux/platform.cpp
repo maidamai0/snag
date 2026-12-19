@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /**
@@ -57,6 +58,42 @@ void platform_setup_tool_path(void) {
         buf[len - 1] = '\0';
     }
     setenv("PATH", buf, 1);
+}
+
+/**
+ * \brief Search PATH directories for an executable regular file.
+ */
+bool platform_find_tool(const char *name, char *out, size_t cap) {
+    const char *path = getenv("PATH");
+    if (!path) return false;
+    const char *p = path;
+    while (*p) {
+        const char *end = strchr(p, ':');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        if (len > 0 && len < 400) {
+            char cand[512];
+            snprintf(cand, sizeof cand, "%.*s/%s", (int)len, p, name);
+            struct stat st;
+            if (stat(cand, &st) == 0 && S_ISREG(st.st_mode) && access(cand, X_OK) == 0) {
+                snprintf(out, cap, "%s", cand);
+                return true;
+            }
+        }
+        if (!end) break;
+        p = end + 1;
+    }
+    return false;
+}
+
+/**
+ * \brief APT install command for one tool.
+ */
+const char *platform_install_command(const char *tool) {
+    if (strcmp(tool, "yt-dlp") == 0) return "sudo apt install yt-dlp";
+    if (strcmp(tool, "aria2c") == 0) return "sudo apt install aria2";
+    if (strcmp(tool, "ffmpeg") == 0) return "sudo apt install ffmpeg";
+    if (strcmp(tool, "curl") == 0) return "sudo apt install curl";
+    return "";
 }
 
 /**
