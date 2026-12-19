@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(dlmanager VERSION 0.1.3 LANGUAGES C CXX)
+project(dlmanager VERSION 0.1.4 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -63,7 +63,8 @@ cui_app_target(dlmanager)
 
 if(APPLE)
     set_source_files_properties(assets/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    target_sources(dlmanager PRIVATE assets/macos/AppIcon.icns)
+    set_source_files_properties(assets/macos/Assets.car PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(dlmanager PRIVATE assets/macos/AppIcon.icns assets/macos/Assets.car)
     set_target_properties(dlmanager PROPERTIES
         MACOSX_BUNDLE TRUE
         OUTPUT_NAME "Snag"
