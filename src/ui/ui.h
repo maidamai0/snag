@@ -60,6 +60,11 @@ typedef struct {
     bool add_was_open;          /**< add_open in the previous frame */
     unsigned add_seq;           /**< open counter: fresh input id so autofocus runs */
     bool want_add;              /**< the dialog was submitted */
+    char probe_url[512];        /**< URL the active probe was started for */
+    unsigned probe_gen;         /**< nonzero while a format probe owns the slot */
+    dl_probe_state probe_state; /**< probe state copied from the manager */
+    int probe_count;            /**< entries in probe_items */
+    dl_format probe_items[DL_PROBE_MAX_FORMATS]; /**< probed format choices */
 
     bool want_pause_all;
     bool want_clear_finished;

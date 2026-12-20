@@ -25,9 +25,9 @@
 #define TICK_MS 50
 
 static const dl_format formats[] = {
-    { "1080p MP4", "bv*[height<=1080]+ba/b[height<=1080]/b", true },
-    { "720p MP4", "bv*[height<=720]+ba/b[height<=720]/b", true },
-    { "Audio only (m4a)", "ba[ext=m4a]/ba/b", false },
+    { "1080p MP4", "bv*[height<=1080]+ba/b[height<=1080]/b", true, false },
+    { "720p MP4", "bv*[height<=720]+ba/b[height<=720]/b", true, false },
+    { "Audio only (m4a)", "ba[ext=m4a]/ba/b", false, true },
 };
 
 typedef struct {
@@ -52,13 +52,430 @@ static struct {
     bool dirty;             /**< something changed: write the files on this tick */
 } gm;
 
+/**
+ * \brief One background yt-dlp format probe owned by the manager thread.
+ */
+typedef struct {
+    child_proc cp;
+    unsigned generation;
+    bool active;
+    double started_at;
+    char linebuf[2048];
+    size_t linelen;
+    dl_formats_snapshot result;
+} probe_slot;
+
+static probe_slot probe;
+static unsigned probe_seq;
+
 
 /**
- * \brief The selectable output formats and their count.
+ * \brief The legacy fixed formats and their count.
  */
 const dl_format *jobs_formats(int *count) {
     if (count) *count = (int)(sizeof formats / sizeof formats[0]);
     return formats;
+}
+
+/**
+ * \brief Map an old format index to a format.
+ */
+void jobs_legacy_format(int index, dl_format *out) {
+    if (!out) return;
+    *out = formats[index >= 0 && index < 3 ? index : 0];
+}
+
+/**
+ * \brief Fallback format when probing is unavailable.
+ */
+void jobs_best_format(dl_format *out) {
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    snprintf(out->label, sizeof out->label, "%s", "Best available");
+    snprintf(out->selector, sizeof out->selector, "%s", "b");
+    out->merge = true;
+}
+
+/**
+ * \brief True while a probe generation is the latest one.
+ */
+static bool probe_current(unsigned generation) {
+    return generation != 0 && generation == probe_seq;
+}
+
+/**
+ * \brief Seconds on a monotonic clock, for probe timeout checks.
+ */
+static double probe_clock(void) {
+    return std::chrono::duration<double>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/**
+ * \brief Start the background yt-dlp probe command.
+ */
+static void probe_spawn_locked(const char *url, const char *referer, const char *user_agent) {
+    if (probe.cp.pid > 0) {
+        proc_signal(&probe.cp, PROC_KILL);
+        proc_close(&probe.cp);
+    }
+    probe.active = false;
+    probe.linelen = 0;
+    jobs_probe_reset();
+    memset(&probe.result, 0, sizeof probe.result);
+    probe.result.state = DL_PROBE_FAILED;
+
+    char url_buf[512], ref_buf[512], ua_buf[256];
+    snprintf(url_buf, sizeof url_buf, "%s", url ? url : "");
+    snprintf(ref_buf, sizeof ref_buf, "%s", referer ? referer : "");
+    snprintf(ua_buf, sizeof ua_buf, "%s", user_agent ? user_agent : "");
+    const char *argv[] = {
+        "yt-dlp", "--skip-download", "--no-playlist", "--no-warnings",
+        "--print",
+        "F\tformat_id=%(format_id)s\text=%(ext)s\twidth=%(width)s\theight=%(height)s"
+        "\tvcodec=%(vcodec)s\tacodec=%(acodec)s\tfilesize=%(filesize,filesize_approx)s"
+        "\tprotocol=%(protocol)s\ttbr=%(tbr)s",
+        "-f", "all", NULL
+    };
+    const char *ref_args[3] = { NULL, NULL, NULL };
+    const char *ua_args[3] = { NULL, NULL, NULL };
+    const char *argv2[24];
+    int ai = 0;
+    for (int i = 0; argv[i]; i++) argv2[ai++] = argv[i];
+    if (ref_buf[0]) {
+        ref_args[0] = "--referer"; ref_args[1] = ref_buf;
+        argv2[ai++] = ref_args[0]; argv2[ai++] = ref_args[1];
+    }
+    if (ua_buf[0]) {
+        ua_args[0] = "--user-agent"; ua_args[1] = ua_buf;
+        argv2[ai++] = ua_args[0]; argv2[ai++] = ua_args[1];
+    }
+    argv2[ai++] = url_buf;
+    argv2[ai] = NULL;
+    if (!proc_spawn(argv2, true, &probe.cp)) {
+        probe.result.state = DL_PROBE_FAILED;
+        return;
+    }
+    probe.active = true;
+    probe.started_at = probe_clock();
+}
+
+/**
+ * \brief Read lines from the probe pipe into the format parser.
+ */
+static void probe_read_locked(void) {
+    if (!probe.active || probe.cp.pid <= 0) return;
+    char chunk[1024];
+    for (;;) {
+        int got = proc_read(&probe.cp, chunk, (int)sizeof chunk);
+        if (got == 0) break;
+        if (got < 0) { probe.active = false; break; }
+        for (int i = 0; i < got; i++) {
+            char c = chunk[i];
+            if (c == '\n' || c == '\r') {
+                probe.linebuf[probe.linelen] = '\0';
+                if (probe.linelen && strncmp(probe.linebuf, "F\t", 2) == 0)
+                    jobs_probe_parse_line(probe.linebuf);
+                probe.linelen = 0;
+            } else if (probe.linelen + 1 < sizeof probe.linebuf) {
+                probe.linebuf[probe.linelen++] = c;
+            }
+        }
+    }
+}
+
+/**
+ * \brief Reap the probe child and publish its result.
+ */
+static void probe_reap_locked(void) {
+    if (probe.cp.pid <= 0) return;
+    if (probe.active && probe.started_at > 0 && probe_clock() - probe.started_at > 15.0) {
+        proc_signal(&probe.cp, PROC_KILL);
+        proc_close(&probe.cp);
+        probe.active = false;
+        probe.result.state = DL_PROBE_FAILED;
+        probe.result.count = 0;
+        return;
+    }
+    int code = -1;
+    if (!proc_reap(&probe.cp, &code)) return;
+    probe_read_locked();
+    proc_close(&probe.cp);
+    probe.active = false;
+    if (code == 0) {
+        int n = jobs_probe_take_formats(probe.result.items, DL_PROBE_MAX_FORMATS);
+        probe.result.count = n;
+        probe.result.state = n > 0 ? DL_PROBE_READY : DL_PROBE_FAILED;
+    } else {
+        probe.result.count = 0;
+        probe.result.state = DL_PROBE_FAILED;
+    }
+}
+
+/**
+ * \brief Kill a running probe without publishing its result.
+ */
+static void probe_cancel_locked(void) {
+    if (probe.cp.pid > 0) {
+        proc_signal(&probe.cp, PROC_KILL);
+        proc_close(&probe.cp);
+    }
+    probe.active = false;
+    probe.linelen = 0;
+    probe.result.state = DL_PROBE_IDLE;
+    probe.result.count = 0;
+}
+
+/**
+ * \brief Probe builder entry: raw format fields grouped by resolution.
+ */
+typedef struct {
+    char id[64];
+    char ext[16];
+    int width;
+    int height;
+    bool has_video;
+    bool has_audio;
+    double size;
+    double video_tbr;
+    double audio_tbr;
+} probe_entry;
+
+static struct {
+    probe_entry entries[64];
+    int count;
+    dl_format out[DL_PROBE_MAX_FORMATS];
+    int out_count;
+} pb;
+
+/**
+ * \brief Read a key value from one tab-separated probe field.
+ */
+static const char *probe_field(const char *line, const char *key) {
+    size_t klen = strlen(key);
+    const char *p = line;
+    while (*p) {
+        const char *end = strchr(p, '\t');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        if (len > klen && strncmp(p, key, klen) == 0 && p[klen] == '=')
+            return p + klen + 1;
+        p = end ? end + 1 : p + len;
+    }
+    return NULL;
+}
+
+/**
+ * \brief Copy one probe field value into out, trimming trailing tabs.
+ */
+static void probe_copy(char *out, size_t cap, const char *p) {
+    if (!p) { out[0] = '\0'; return; }
+    size_t n = 0;
+    while (p[n] && p[n] != '\t' && n + 1 < cap) n++;
+    memcpy(out, p, n);
+    out[n] = '\0';
+}
+
+/**
+ * \brief Numeric value of a probe field, or -1 when missing.
+ */
+static double probe_num(const char *line, const char *key) {
+    const char *p = probe_field(line, key);
+    if (!p || strncmp(p, "NA", 2) == 0) return -1;
+    return strtod(p, NULL);
+}
+
+/**
+ * \brief True when a codec value means no track.
+ */
+static bool codec_absent(const char *v) {
+    return !v || !*v || strcmp(v, "none") == 0 || strcmp(v, "NA") == 0;
+}
+
+/**
+ * \brief Parse one raw F line into the probe entry buffer.
+ */
+bool jobs_probe_parse_line(const char *line) {
+    if (!line || strncmp(line, "F\t", 2) != 0) return false;
+    if (pb.count >= 64) return true;
+    probe_entry *e = &pb.entries[pb.count];
+    memset(e, 0, sizeof *e);
+    char vc[64], ac[64];
+    probe_copy(e->id, sizeof e->id, probe_field(line, "format_id"));
+    probe_copy(e->ext, sizeof e->ext, probe_field(line, "ext"));
+    probe_copy(vc, sizeof vc, probe_field(line, "vcodec"));
+    probe_copy(ac, sizeof ac, probe_field(line, "acodec"));
+    e->width = (int)probe_num(line, "width");
+    e->height = (int)probe_num(line, "height");
+    if (e->width < 0) e->width = 0;
+    if (e->height < 0) e->height = 0;
+    e->has_video = !codec_absent(vc) || e->height > 0 || e->width > 0;
+    e->has_audio = !codec_absent(ac);
+    /* formats with unknown codecs from direct HTTP are combined videos */
+    if (codec_absent(vc) && codec_absent(ac)) { e->has_video = true; e->has_audio = true; }
+    e->size = probe_num(line, "filesize");
+    if (e->size <= 0) e->size = probe_num(line, "filesize_approx");
+    e->video_tbr = probe_num(line, "tbr");
+    e->audio_tbr = 0;
+    pb.count++;
+    return true;
+}
+
+/**
+ * \brief Reset paths before a new probe or test.
+ */
+void jobs_probe_reset(void) {
+    memset(&pb, 0, sizeof pb);
+}
+
+/**
+ * \brief Format a size suffix for a format label.
+ */
+static void probe_ext_label(char *out, size_t cap, const char *ext) {
+    const char *e = ext && *ext ? ext : "mp4";
+    size_t n = strlen(e);
+    if (n >= cap) n = cap - 1;
+    for (size_t i = 0; i < n; i++) {
+        char c = e[i];
+        out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+    }
+    out[n] = '\0';
+}
+
+static void probe_size_suffix(char *out, size_t cap, double bytes) {
+    if (bytes <= 0) { out[0] = '\0'; return; }
+    if (bytes >= 1e9) snprintf(out, cap, " · %.2f GB", bytes / 1e9);
+    else if (bytes >= 1e6) snprintf(out, cap, " · %.1f MB", bytes / 1e6);
+    else if (bytes >= 1e3) snprintf(out, cap, " · %.0f KB", bytes / 1e3);
+    else snprintf(out, cap, " · %.0f B", bytes);
+}
+
+/**
+ * \brief Find the best combined video+audio format for one resolution.
+ */
+static int probe_combined(int width, int height) {
+    int best = -1;
+    double best_tbr = -1;
+    for (int i = 0; i < pb.count; i++) {
+        probe_entry *e = &pb.entries[i];
+        if (e->width != width || e->height != height) continue;
+        if (!(e->has_video && e->has_audio)) continue;
+        double t = e->video_tbr > 0 ? e->video_tbr : 0;
+        if (t > best_tbr) { best_tbr = t; best = i; }
+    }
+    return best;
+}
+
+/**
+ * \brief Find the best video-only and audio-only entries for one resolution.
+ */
+static void probe_split(int width, int height, int *video, int *audio) {
+    *video = -1; *audio = -1;
+    double vt = -1, at = -1;
+    for (int i = 0; i < pb.count; i++) {
+        probe_entry *e = &pb.entries[i];
+        if (e->width == width && e->height == height && e->has_video && !e->has_audio &&
+            e->video_tbr > vt) { vt = e->video_tbr; *video = i; }
+        if (e->has_video && !e->has_audio && e->width == width && e->height == height) continue;
+        if (e->has_video) continue;
+        if (e->has_audio && e->video_tbr > at) { at = e->video_tbr; *audio = i; }
+    }
+    if (*video >= 0 && *audio < 0) {
+        /* best audio-only across the probe when the split has no size marker */
+        double best = -1;
+        for (int i = 0; i < pb.count; i++) {
+            probe_entry *e = &pb.entries[i];
+            if (e->has_audio && !e->has_video && e->video_tbr > best) {
+                best = e->video_tbr; *audio = i;
+            }
+        }
+    }
+}
+
+/**
+ * \brief Build grouped output choices from parsed entries.
+ */
+static int probe_build(void) {
+    pb.out_count = 0;
+    /* distinct resolutions, highest first */
+    int groups[64];
+    int group_count = 0;
+    for (int i = 0; i < pb.count; i++) {
+        probe_entry *e = &pb.entries[i];
+        if (!e->has_video || e->height <= 0) continue;
+        int found = -1;
+        for (int k = 0; k < group_count; k++)
+            if (pb.entries[groups[k]].width == e->width &&
+                pb.entries[groups[k]].height == e->height) found = k;
+        if (found < 0 && group_count < 64) groups[group_count++] = i;
+    }
+    for (int a = 0; a < group_count; a++)
+        for (int b = a + 1; b < group_count; b++)
+            if (pb.entries[groups[b]].height > pb.entries[groups[a]].height) {
+                int t = groups[a]; groups[a] = groups[b]; groups[b] = t;
+            }
+    for (int k = 0; k < group_count && pb.out_count < DL_PROBE_MAX_FORMATS - 1; k++) {
+        probe_entry *e = &pb.entries[groups[k]];
+        int combo = probe_combined(e->width, e->height);
+        dl_format *out = &pb.out[pb.out_count];
+        memset(out, 0, sizeof *out);
+        if (combo >= 0) {
+            probe_entry *c = &pb.entries[combo];
+            char ext[16]; probe_ext_label(ext, sizeof ext, c->ext);
+            snprintf(out->label, sizeof out->label, "%d×%d %s", c->width, c->height, ext);
+            snprintf(out->selector, sizeof out->selector, "%s", c->id);
+            char suf[32]; probe_size_suffix(suf, sizeof suf, c->size);
+            strncat(out->label, suf, sizeof out->label - strlen(out->label) - 1);
+            out->merge = false;
+        } else {
+            int vid = -1, aid = -1;
+            probe_split(e->width, e->height, &vid, &aid);
+            if (vid < 0) continue;
+            probe_entry *v = &pb.entries[vid];
+            char ext[16]; probe_ext_label(ext, sizeof ext, v->ext);
+            snprintf(out->label, sizeof out->label, "%d×%d %s", v->width, v->height, ext);
+            if (aid >= 0) {
+                snprintf(out->selector, sizeof out->selector, "%s+%s", v->id, pb.entries[aid].id);
+                out->merge = true;
+            } else {
+                snprintf(out->selector, sizeof out->selector, "%s", v->id);
+                out->merge = false;
+            }
+            char suf[32]; probe_size_suffix(suf, sizeof suf, v->size);
+            strncat(out->label, suf, sizeof out->label - strlen(out->label) - 1);
+        }
+        pb.out_count++;
+    }
+    /* audio-only option appended when the video has an audio-only format */
+    int best_audio = -1; double best_tbr = -1;
+    for (int i = 0; i < pb.count; i++) {
+        probe_entry *e = &pb.entries[i];
+        if (e->has_audio && !e->has_video && e->video_tbr > best_tbr) {
+            best_tbr = e->video_tbr; best_audio = i;
+        }
+    }
+    if (best_audio >= 0 && pb.out_count < DL_PROBE_MAX_FORMATS) {
+        probe_entry *a = &pb.entries[best_audio];
+        dl_format *out = &pb.out[pb.out_count++];
+        memset(out, 0, sizeof *out);
+        char ext[16]; probe_ext_label(ext, sizeof ext, a->ext[0] ? a->ext : "m4a");
+        snprintf(out->label, sizeof out->label, "Audio only · %s", ext);
+        char suf[32]; probe_size_suffix(suf, sizeof suf, a->size);
+        strncat(out->label, suf, sizeof out->label - strlen(out->label) - 1);
+        snprintf(out->selector, sizeof out->selector, "%s", a->id);
+        out->merge = false;
+        out->audio_only = true;
+    }
+    return pb.out_count;
+}
+
+/**
+ * \brief Copy grouped choices into out; returns the count.
+ */
+int jobs_probe_take_formats(dl_format *out, int cap) {
+    int n = probe_build();
+    if (n > cap) n = cap;
+    if (out && n > 0) memcpy(out, pb.out, sizeof out[0] * (size_t)n);
+    return n;
 }
 
 /**
@@ -125,8 +542,9 @@ static void fill_source(job *j) {
     const char *end = strchr(s, '/');
     size_t n = end ? (size_t)(end - s) : strlen(s);
     if (n > 48) n = 48;
-    snprintf(j->source, sizeof j->source, "%.*s · %s",
-             (int)n, s, formats[j->format].label);
+    const char *label = j->format_label[0] ? j->format_label
+                      : formats[j->format >= 0 && j->format < 3 ? j->format : 0].label;
+    snprintf(j->source, sizeof j->source, "%.*s · %s", (int)n, s, label);
 }
 
 /**
@@ -577,6 +995,40 @@ static void poll_progress(void) {
 }
 
 /**
+ * \brief Start a background format probe; returns its generation.
+ */
+unsigned jobs_probe_start(const char *url, const char *referer, const char *user_agent) {
+    gm.lock.lock();
+    probe_seq++;
+    unsigned gen = probe_seq;
+    probe.generation = gen;
+    probe_spawn_locked(url, referer, user_agent);
+    probe.result.state = probe.cp.pid > 0 ? DL_PROBE_RUNNING : DL_PROBE_FAILED;
+    gm.lock.unlock();
+    return gen;
+}
+
+/**
+ * \brief Cancel the running probe when it is still the requested generation.
+ */
+void jobs_probe_cancel(unsigned generation) {
+    gm.lock.lock();
+    if (probe_current(generation) && probe.cp.pid > 0) probe_cancel_locked();
+    gm.lock.unlock();
+}
+
+/**
+ * \brief Copy the current probe result for one generation.
+ */
+bool jobs_probe_get(unsigned generation, dl_formats_snapshot *out) {
+    gm.lock.lock();
+    bool current = probe_current(generation);
+    if (current && out) *out = probe.result;
+    gm.lock.unlock();
+    return current;
+}
+
+/**
  * \brief Manager thread: start jobs, read pipes, reap children, save on change.
  */
 static void manager_main(void) {
@@ -586,6 +1038,8 @@ static void manager_main(void) {
         if (!gm.quit) {
             start_queued();
             poll_read();
+            probe_read_locked();
+            probe_reap_locked();
             reap();
             if (++ticks % 4 == 0) poll_progress();   /* every 200 ms */
             if (gm.dirty) {                          /* one writer: this thread */
@@ -616,6 +1070,11 @@ void jobs_init(void) {
         thumb_fetches[i].cp = child_proc{};
         thumb_fetches[i].job_id = -1;
     }
+    probe.cp = child_proc{};
+    probe.active = false;
+    probe.linelen = 0;
+    probe.result.state = DL_PROBE_IDLE;
+    probe.result.count = 0;
     gm.quit = false;
     gm.dirty = false;
     store_settings_load(&gm.settings);
@@ -661,6 +1120,10 @@ void jobs_shutdown(void) {
             proc_close(&thumb_fetches[i].cp);
         }
     }
+    if (probe.cp.pid > 0) {
+        proc_signal(&probe.cp, PROC_KILL);
+        proc_close(&probe.cp);
+    }
 }
 
 /**
@@ -697,6 +1160,52 @@ int jobs_add_ex(const char *url, int format, const char *dir,
         if (user_agent) snprintf(j->user_agent, sizeof j->user_agent, "%s", user_agent);
         snprintf(j->dir, sizeof j->dir, "%s", dir);
         j->format = format >= 0 && format < 3 ? format : 0;
+        dl_format legacy;
+        jobs_legacy_format(j->format, &legacy);
+        snprintf(j->format_label, sizeof j->format_label, "%s", legacy.label);
+        snprintf(j->format_selector, sizeof j->format_selector, "%s", legacy.selector);
+        j->format_merge = legacy.merge;
+        j->state = JOB_QUEUED;
+        j->size_bytes = -1;
+        j->eta_seconds = -1;
+        fill_source(j);
+        jobs_thumb_path(j->url, j->thumb_path, sizeof j->thumb_path);
+        gm.list.count++;
+        gm.dirty = true;
+    }
+    gm.lock.unlock();
+    return id;
+}
+
+/**
+ * \brief Queue a job with an explicit probed format choice.
+ */
+int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
+                    const char *referer, const char *user_agent, const char *title) {
+    if (!fmt) return -1;
+    int id = -1;
+    gm.lock.lock();
+    bool duplicate = false;
+    for (int i = 0; i < gm.list.count; i++) {
+        const job *j = &gm.list.items[i];
+        if (j->state == JOB_DONE || j->state == JOB_FAILED) continue;
+        if (strcmp(j->url, url) == 0 && strcmp(j->dir, dir) == 0) duplicate = true;
+    }
+    if (!duplicate && gm.list.count < DL_MAX_JOBS) {
+        job *j = &gm.list.items[gm.list.count];
+        memset(j, 0, sizeof *j);
+        j->id = gm.next_id++;
+        id = j->id;
+        snprintf(j->url, sizeof j->url, "%s", url);
+        if (title && *title) dl_utf8_copy(j->title, sizeof j->title, title);
+        else dl_utf8_copy(j->title, sizeof j->title, url);
+        if (referer) snprintf(j->referer, sizeof j->referer, "%s", referer);
+        if (user_agent) snprintf(j->user_agent, sizeof j->user_agent, "%s", user_agent);
+        snprintf(j->dir, sizeof j->dir, "%s", dir);
+        j->format = 0;
+        snprintf(j->format_label, sizeof j->format_label, "%s", fmt->label);
+        snprintf(j->format_selector, sizeof j->format_selector, "%s", fmt->selector);
+        j->format_merge = fmt->merge;
         j->state = JOB_QUEUED;
         j->size_bytes = -1;
         j->eta_seconds = -1;

@@ -72,7 +72,11 @@ static const char *expand_home(const char *dir, char *buf, size_t cap) {
  * \param limit bytes per second, or 0 for no speed limit
  */
 static void build_cmd(cmd *c, const job *j, double limit) {
-    const dl_format *fmt = &jobs_formats(NULL)[j->format];
+    dl_format legacy;
+    jobs_legacy_format(j->format, &legacy);
+    const dl_format *fmt = &legacy;
+    const char *selector = j->format_selector[0] ? j->format_selector : fmt->selector;
+    bool merge = j->format_selector[0] ? j->format_merge : fmt->merge;
     char dirbuf[512];
     const char *dir = expand_home(j->dir, dirbuf, sizeof dirbuf);
 
@@ -110,8 +114,8 @@ static void build_cmd(cmd *c, const job *j, double limit) {
         cmd_addf(c, "%s", j->user_agent);
     }
     cmd_addf(c, "-f");
-    cmd_addf(c, "%s", fmt->selector);
-    if (fmt->merge) {
+    cmd_addf(c, "%s", selector);
+    if (merge) {
         cmd_addf(c, "%s", "--merge-output-format");
         cmd_addf(c, "%s", "mp4");
     }

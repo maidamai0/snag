@@ -38,22 +38,85 @@ typedef enum {
     JOB_FAILED,
 } job_state;
 
+#define DL_FORMAT_LABEL_MAX 64
+#define DL_FORMAT_SELECTOR_MAX 192
+#define DL_PROBE_MAX_FORMATS 12
+
 /**
  * \brief One selectable output format. The selector is yt-dlp's -f value.
  */
 typedef struct {
-    const char *label;
-    const char *selector;
-    bool merge;
+    char label[DL_FORMAT_LABEL_MAX];       /**< user-facing resolution/ext/size */
+    char selector[DL_FORMAT_SELECTOR_MAX]; /**< yt-dlp -f value */
+    bool merge;                            /**< pass --merge-output-format mp4 */
+    bool audio_only;                       /**< audio-only choice */
 } dl_format;
 
 /**
- * \brief The selectable output formats.
+ * \brief Legacy fixed formats, kept for old queue files and tests.
  *
  * \param count optional; receives the number of formats
  * \return static array valid for the life of the process
  */
 const dl_format *jobs_formats(int *count);
+
+/**
+ * \brief Map an old format index (0=1080p, 1=720p, 2=audio) to a format.
+ */
+void jobs_legacy_format(int index, dl_format *out);
+
+/**
+ * \brief Fallback format used when probing is unavailable or failed.
+ */
+void jobs_best_format(dl_format *out);
+
+/**
+ * \brief Background format probe state.
+ */
+typedef enum {
+    DL_PROBE_IDLE = 0,
+    DL_PROBE_RUNNING,
+    DL_PROBE_READY,
+    DL_PROBE_FAILED,
+} dl_probe_state;
+
+/**
+ * \brief Snapshot of the current probe result.
+ */
+typedef struct {
+    dl_probe_state state;
+    int count;
+    dl_format items[DL_PROBE_MAX_FORMATS];
+} dl_formats_snapshot;
+
+/**
+ * \brief Start a background yt-dlp format probe for url.
+ *
+ * The manager thread runs yt-dlp and parses the formats; the window thread
+ * polls jobs_probe_get with the returned generation. A new start cancels the
+ * previous probe.
+ */
+unsigned jobs_probe_start(const char *url, const char *referer, const char *user_agent);
+
+/**
+ * \brief Cancel a running probe when its generation still matches.
+ */
+void jobs_probe_cancel(unsigned generation);
+
+/**
+ * \brief Copy the probe result for a generation; false when it is stale.
+ */
+bool jobs_probe_get(unsigned generation, dl_formats_snapshot *out);
+
+/**
+ * \brief Parse one raw yt-dlp format line (exposed for tests).
+ *
+ * Call jobs_probe_reset before feeding lines and jobs_probe_take_formats to
+ * copy the grouped result.
+ */
+void jobs_probe_reset(void);
+bool jobs_probe_parse_line(const char *line);
+int jobs_probe_take_formats(dl_format *out, int cap);
 
 /**
  * \brief One download row. Fields marked unknown use -1.
@@ -71,7 +134,10 @@ typedef struct {
     char dir[256];
     char out_path[384];
     char part_path[384];    /**< the ".part" file, removed on cancel, kept on retry */
-    int format;             /**< index into jobs_formats() */
+    int format;             /**< legacy format index, kept for old queue files */
+    char format_label[DL_FORMAT_LABEL_MAX];       /**< chosen format label */
+    char format_selector[DL_FORMAT_SELECTOR_MAX]; /**< chosen yt-dlp -f value */
+    bool format_merge;      /**< pass --merge-output-format mp4 */
     bool hls;               /**< runtime: this job resolved to an m3u8 stream */
     job_state state;
     float progress;         /**< 0..1 of the bytes of the current file */
@@ -151,6 +217,15 @@ int jobs_add(const char *url, int format, const char *dir);
  */
 int jobs_add_ex(const char *url, int format, const char *dir,
                 const char *referer, const char *user_agent, const char *title);
+
+/**
+ * \brief Queue a job with an explicit probed format choice.
+ *
+ * The label, selector and merge flag are saved with the job so the row and
+ * detail pane show the real format after a restart.
+ */
+int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
+                    const char *referer, const char *user_agent, const char *title);
 
 /**
  * \brief Stop a running job's process group with SIGSTOP.

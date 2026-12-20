@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snag — dynamic formats mockup</title>
+<style>
+  :root {
+    --bg: #141417; --panel: #1c1c20; --row: #202025; --raised: #2a2a30;
+    --line: #34343b; --fg: #f2f2f4; --fg2: #b9b9c0; --fg3: #8b8b94;
+    --accent: #6ba3ff; --green: #6fdca6; --amber: #f0c26a; --red: #f07a72;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 9px; }
+  * { padding: 0; }
+  body {
+    min-height: 100vh; background: #0b0b0e; color: var(--fg);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+    padding: 28px 24px 40px;
+  }
+  h1 { font-size: 18px; font-weight: 600; }
+  .note { color: #9a9aa3; font-size: 12.5px; max-width: 1060px; line-height: 1.45; }
+  .note b { color: #d7d7de; font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #aeb9d6; background: #202029; padding: 1px 4px; border-radius: 4px; }
+  .layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; width: 1060px; max-width: 100%; }
+  .card-wrap { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .card-wrap .note { min-height: 62px; }
+  .label { color: var(--fg3); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .label b { color: var(--fg2); font-weight: 600; }
+  .window {
+    border-radius: 11px; overflow: hidden; background: #19191d;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08);
+    min-height: 360px; display: flex; flex-direction: column;
+  }
+  .titlebar {
+    height: 30px; background: linear-gradient(#34343a, #2c2c31);
+    border-bottom: 1px solid rgba(0,0,0,.65); position: relative;
+    display: flex; align-items: center; justify-content: center;
+    color: #d2d2d8; font-size: 11.5px; font-weight: 500;
+  }
+  .traffic { position: absolute; left: 11px; display: flex; gap: 7px; }
+  .traffic i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .traffic .close { background: #ff5f57; }
+  .traffic .min { background: #febc2e; }
+  .traffic .zoom { background: #28c840; }
+  .dialog { padding: 16px; display: flex; flex-direction: column; gap: 13px; flex: 1; }
+  .card-wrap.open .window { overflow: visible; }
+  .card-wrap.open .dialog { padding-bottom: 30px; }
+  .field-label { font-size: 10.5px; color: var(--fg3); margin-bottom: 5px; }
+  .field { height: 34px; border-radius: 8px; border: 1px solid #4a4a54; background: #111114; padding: 0 10px; color: #e8e8ed; display: flex; align-items: center; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .field.focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(107,163,255,.18); }
+  .row2 { display: flex; gap: 10px; align-items: flex-end; }
+  .col { flex: 1; min-width: 0; position: relative; }
+  .select { height: 34px; border-radius: 8px; border: 1px solid var(--line); background: #202025; padding: 0 10px; display: flex; align-items: center; gap: 8px; color: #d3d3da; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .select .chev { margin-left: auto; color: #858590; font-size: 10px; flex: none; }
+  .select.disabled { color: #898992; border-color: #303038; background: #1b1b20; }
+  .select.loading { color: #a9c9ff; border-color: rgba(107,163,255,.45); background: rgba(107,163,255,.08); }
+  .spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgba(107,163,255,.25); border-top-color: var(--accent); flex: none; }
+  .popup {
+    position: absolute; z-index: 5; left: 0; right: 0; top: 58px;
+    border-radius: 9px; border: 1px solid #454550; background: #222228;
+    padding: 5px; box-shadow: 0 18px 36px rgba(0,0,0,.5);
+  }
+  .opt { height: 27px; border-radius: 6px; padding: 0 8px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #d2d2da; white-space: nowrap; overflow: hidden; }
+  .opt.on { background: rgba(107,163,255,.2); color: #b8d2ff; }
+  .opt .dim { margin-left: auto; color: #8d8d98; font-size: 10.5px; flex: none; }
+  .opt.on .dim { color: #9fbdeb; }
+  .hint { display: flex; align-items: center; gap: 8px; color: #85858f; font-size: 11px; }
+  .kbd { height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid #3b3b44; background: #25252c; color: #b8b8c1; display: inline-flex; align-items: center; font-size: 10px; }
+  .footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; margin-top: auto; }
+  .btn { height: 29px; padding: 0 12px; border-radius: 7px; display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; }
+  .btn.ghost { border: 1px solid var(--line); color: var(--fg2); background: transparent; }
+  .btn.primary { background: var(--accent); color: #0b1526; }
+  .btn.primary.off { background: #2c3d59; color: #7892ba; }
+  .status-line { display: flex; align-items: center; gap: 6px; color: #9d9da7; font-size: 11px; min-height: 16px; }
+  .status-line.error { color: var(--amber); }
+  .status-line.ok { color: var(--green); }
+  .queue { padding: 14px; display: flex; flex-direction: column; gap: 11px; }
+  .qhead { display: flex; align-items: center; gap: 8px; color: var(--fg3); font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
+  .qrow { border: 1px solid #303038; border-radius: 10px; background: #202025; padding: 11px; display: flex; gap: 10px; align-items: center; }
+  .icon { width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; background: rgba(107,163,255,.13); color: var(--accent); font-size: 12px; flex: none; }
+  .qmain { flex: 1; min-width: 0; }
+  .qtitle { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qsub { font-size: 10.5px; color: var(--fg3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qbar { height: 4px; border-radius: 2px; background: #2b2b32; margin-top: 6px; overflow: hidden; }
+  .qbar i { display: block; width: 42%; height: 100%; background: var(--accent); border-radius: 2px; }
+  .pill { margin-left: auto; height: 20px; padding: 0 7px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; color: #8bb9ff; background: rgba(107,163,255,.14); white-space: nowrap; }
+  .pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .detail-box { border: 1px solid #303038; border-radius: 10px; background: #1b1b20; padding: 12px; display: grid; grid-template-columns: 72px 1fr; gap: 7px 10px; font-size: 11.5px; }
+  .k { color: var(--fg3); }
+  .v { color: #d6d6dd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule { width: 1060px; max-width: 100%; border: 1px solid #292930; border-radius: 12px; background: #17171b; padding: 15px 18px; }
+  .rule h2 { font-size: 12px; color: var(--fg2); font-weight: 600; margin-bottom: 9px; }
+  .rule p { color: #9898a2; font-size: 12px; margin-top: 5px; }
+  .rule b { color: #d5d5dc; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>Snag — real formats from the video</h1>
+  <p class="note">The Add dialog asks <span class="mono">yt-dlp</span> for the link's formats and shows the real resolutions and audio tracks from the video itself. Audio-only is appended to the list when the video has an audio format. The popup below is an example result; in the app the list is built at runtime for the pasted link.</p>
+
+  <div class="layout">
+    <div class="card-wrap">
+      <div class="label"><b>1</b> Link pasted: reading formats</div>
+      <div class="window">
+        <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Add download</div>
+        <div class="dialog">
+          <div><div class="field-label">Link</div><div class="field focus">https://x.com/example/status/1000000000000000000/video/1</div></div>
+          <div class="row2">
+            <div class="col"><div class="field-label">Format</div><div class="select loading"><span class="spinner"></span>Reading formats…<span class="chev">▾</span></div></div>
+            <div class="col"><div class="field-label">Save to</div><div class="select">~/Downloads<span class="chev">▾</span></div></div>
+          </div>
+          <div class="status-line">yt-dlp is reading the available formats from this link.</div>
+          <div class="hint"><span class="kbd">Esc</span> close <span class="kbd">⌘V</span> paste a link from anywhere</div>
+          <div class="footer"><span class="btn ghost">Cancel</span><span class="btn primary off">Add to queue</span></div>
+        </div>
+      </div>
+      <p class="note">Probe runs when the dialog opens with a URL, or after the URL stops changing for 0.4 s. Changing the link cancels the old probe. Add is disabled while loading.</p>
+    </div>
+
+    <div class="card-wrap open">
+      <div class="label"><b>2</b> Loaded: real formats from this video</div>
+      <div class="window">
+        <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Add download</div>
+        <div class="dialog">
+          <div><div class="field-label">Link</div><div class="field focus">https://x.com/example/status/1000000000000000000/video/1</div></div>
+          <div class="row2">
+            <div class="col">
+              <div class="field-label">Format</div>
+              <div class="select"><span>2112×1472 MP4 · 16.0 MB</span><span class="chev">▴</span></div>
+              <div class="popup">
+                <div class="opt on">2112×1472 MP4 <span class="dim">16.0 MB</span></div>
+                <div class="opt">1032×720 MP4 <span class="dim">3.4 MB</span></div>
+                <div class="opt">516×360 MP4 <span class="dim">1.3 MB</span></div>
+                <div class="opt">386×270 MP4 <span class="dim">404 KB</span></div>
+                <div class="opt dim">Audio only · m4a <span class="dim">160 KB</span></div>
+              </div>
+            </div>
+            <div class="col"><div class="field-label">Save to</div><div class="select">~/Downloads<span class="chev">▾</span></div></div>
+          </div>
+          <div class="status-line ok">5 formats · best first</div>
+          <div class="hint"><span class="kbd">Enter</span> add <span class="kbd">Esc</span> close</div>
+          <div class="footer"><span class="btn ghost">Cancel</span><span class="btn primary">Add to queue</span></div>
+        </div>
+      </div>
+      <p class="note"><b>Example probe result only.</b> In Snag these options come from the video's actual formats. Each resolution appears once: prefer a combined video+audio format, otherwise pair the best video with the best audio. An Audio only entry is appended when the video has an audio format. Default selection is the highest quality.</p>
+    </div>
+
+    <div class="card-wrap">
+      <div class="label"><b>3</b> Probe failed: fall back, still usable</div>
+      <div class="window">
+        <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Add download</div>
+        <div class="dialog">
+          <div><div class="field-label">Link</div><div class="field focus">https://example.com/video/123</div></div>
+          <div class="row2">
+            <div class="col"><div class="field-label">Format</div><div class="select">Best available<span class="chev">▾</span></div></div>
+            <div class="col"><div class="field-label">Save to</div><div class="select">~/Downloads<span class="chev">▾</span></div></div>
+          </div>
+          <div class="status-line error">Could not read formats. Add will let yt-dlp choose.</div>
+          <div class="hint"><span class="kbd">Enter</span> add <span class="kbd">Esc</span> close</div>
+          <div class="footer"><span class="btn ghost">Cancel</span><span class="btn primary">Add to queue</span></div>
+        </div>
+      </div>
+      <p class="note">Missing tools, unsupported links and page-capture links fall back to <b>Best available</b>. Capture pages resolve first, then queue with the best format.</p>
+    </div>
+
+    <div class="card-wrap">
+      <div class="label"><b>4</b> Queue and detail show the real choice</div>
+      <div class="window">
+        <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Snag</div>
+        <div class="queue">
+          <div class="qhead">All downloads</div>
+          <div class="qrow">
+            <div class="icon">↓</div>
+            <div class="qmain">
+              <div class="qtitle">Example video title</div>
+              <div class="qsub">x.com · 2112×1472 MP4</div>
+              <div class="qbar"><i></i></div>
+            </div>
+            <span class="pill"><i></i>Downloading</span>
+          </div>
+          <div class="detail-box">
+            <div class="k">Format</div><div class="v">2112×1472 MP4 · 16.0 MB</div>
+            <div class="k">Output</div><div class="v">~/Downloads/Example video title.mp4</div>
+            <div class="k">Backend</div><div class="v">yt-dlp · aria2c</div>
+          </div>
+        </div>
+      </div>
+      <p class="note">The queue row and detail pane read the stored format label.</p>
+    </div>
+  </div>
+
+  <div class="rule">
+    <h2>Implementation notes</h2>
+    <p><b>Probe:</b> run <span class="mono">yt-dlp --skip-download --no-playlist -f all --print</span> in a background worker; parse format id, ext, width, height, codecs, filesize and bitrate. No UI freeze.</p>
+    <p><b>Grouping:</b> one option per resolution. Choose best combined format at that resolution; else pair best video with best audio. Add audio-only options when present. Skip formats yt-dlp cannot merge.</p>
+    <p><b>Job data:</b> store the chosen format label, yt-dlp selector and merge flag on the job. Queue file bumps to v3 while still reading v1/v2. Source row and detail pane use the stored label.</p>
+    <p><b>Fallback and errors:</b> Add disabled while loading; after 15 s timeout or probe error, show Best available and allow add. Close dialog or change URL cancels the child probe.</p>
+  </div>
+</body>
+</html>

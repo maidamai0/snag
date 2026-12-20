@@ -14,7 +14,7 @@
 #include "platform/platform.h"
 
 static const char QUEUE_MAGIC[4] = { 'D', 'L', 'Q', 'B' };
-static const uint32_t QUEUE_VERSION = 2;
+static const uint32_t QUEUE_VERSION = 3;
 
 /**
  * \brief Fill a path inside the platform config directory.
@@ -199,6 +199,9 @@ static void encode_job(queue_writer &out, const job *j) {
     rec.str(j->part_path, sizeof j->part_path);
     rec.str(j->referer, sizeof j->referer);
     rec.str(j->user_agent, sizeof j->user_agent);
+    rec.str(j->format_label, sizeof j->format_label);
+    rec.str(j->format_selector, sizeof j->format_selector);
+    rec.u32(j->format_merge ? 1u : 0u);
     rec.f64(j->done_bytes);
     rec.f64(j->size_bytes);
     out.u32((uint32_t)rec.data.size());
@@ -229,6 +232,19 @@ static bool decode_job(const unsigned char *p, size_t n, uint32_t version, job *
         if (!rec.str(j->referer, sizeof j->referer)) return false;
         if (!rec.str(j->user_agent, sizeof j->user_agent)) return false;
     }
+    if (version >= 3) {
+        if (!rec.str(j->format_label, sizeof j->format_label)) return false;
+        if (!rec.str(j->format_selector, sizeof j->format_selector)) return false;
+        uint32_t merge = 0;
+        if (!rec.u32(merge)) return false;
+        j->format_merge = merge != 0;
+    } else {
+        dl_format legacy;
+        jobs_legacy_format(j->format, &legacy);
+        snprintf(j->format_label, sizeof j->format_label, "%s", legacy.label);
+        snprintf(j->format_selector, sizeof j->format_selector, "%s", legacy.selector);
+        j->format_merge = legacy.merge;
+    }
     if (!rec.f64(j->done_bytes) || !rec.f64(j->size_bytes)) return false;
     j->eta_seconds = -1;
     if (j->state == JOB_DONE) j->progress = 1.0f;
@@ -253,7 +269,7 @@ static bool load_bin(job_list *list) {
     uint32_t version = 0, count = 0;
     if (r.left() < 8 || memcmp(file.data(), QUEUE_MAGIC, 4) != 0) return true;
     r.pos = 4;
-    if (!r.u32(version) || (version != 1 && version != QUEUE_VERSION) || !r.u32(count)) return true;
+    if (!r.u32(version) || version < 1 || version > QUEUE_VERSION || !r.u32(count)) return true;
     if (count > DL_MAX_JOBS) count = DL_MAX_JOBS;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t rec_len = 0;

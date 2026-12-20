@@ -201,12 +201,25 @@ static bool is_capture_page_url(const char *url) {
 }
 
 /**
+ * \brief Chosen probed format, or the Best available fallback.
+ */
+static void selected_job_format(const app_ui *s, dl_format *out) {
+    if (s->probe_state == DL_PROBE_READY && s->probe_count > 0) {
+        int idx = s->format_idx;
+        if (idx < 0 || idx >= s->probe_count) idx = 0;
+        *out = s->probe_items[idx];
+        return;
+    }
+    jobs_best_format(out);
+}
+
+/**
  * \brief Add a job and select it when the queue was empty.
  */
-static void queue_job(cui_ctx *ui, app_ui *s, int format, const char *url,
+static void queue_job(cui_ctx *ui, app_ui *s, const dl_format *fmt, const char *url,
                       const char *referer, const char *ua, const char *title) {
     const char *dir = s->folder_idx == 1 ? "~/Movies" : s->out_dir;
-    int id = jobs_add_ex(url, format, dir, referer, ua, title);
+    int id = jobs_add_format(url, fmt, dir, referer, ua, title);
     if (id < 0) {
         cui_toast(ui, "Already in the queue", .tone = CUI_TONE_WARNING);
         return;
@@ -221,14 +234,18 @@ static void handle_wants(cui_ctx *ui, app_ui *s) {
     job_list *view = s->jobs;
     if (s->want_add) {
         s->want_add = false;
+        dl_format chosen{};
+        selected_job_format(s, &chosen);
         if (s->url[0] && is_capture_page_url(s->url)) {
             if (!platform_capture_supported()) {
                 cui_toast(ui, "Paste the direct .m3u8 link on this platform",
                           .tone = CUI_TONE_WARNING);
             } else {
                 platform_capture_result cap{};
+                dl_format best;
+                jobs_best_format(&best);
                 if (platform_capture_m3u8(s->url, &cap))
-                    queue_job(ui, s, s->format_idx, cap.url, cap.referer,
+                    queue_job(ui, s, &best, cap.url, cap.referer,
                               cap.user_agent, cap.title);
                 else
                     cui_toast(ui, "Page check cancelled or no video link found",
@@ -236,7 +253,7 @@ static void handle_wants(cui_ctx *ui, app_ui *s) {
             }
             s->url[0] = '\0';
         } else if (s->url[0]) {
-            queue_job(ui, s, s->format_idx, s->url, NULL, NULL, NULL);
+            queue_job(ui, s, &chosen, s->url, NULL, NULL, NULL);
             s->url[0] = '\0';
         }
     }
@@ -322,6 +339,13 @@ static void frame(cui_ctx *ui, void *user) {
     if (!s->settings_open && !s->add_open && !s->setup_open) handle_shortcuts(ui, s);
 
     handle_wants(ui, s);
+    if (!s->add_open && s->probe_gen) {
+        jobs_probe_cancel(s->probe_gen);
+        s->probe_gen = 0;
+        s->probe_state = DL_PROBE_IDLE;
+        s->probe_count = 0;
+        s->probe_url[0] = '\0';
+    }
     wake_if_busy(ui, view);
 }
 

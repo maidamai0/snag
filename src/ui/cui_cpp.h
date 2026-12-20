@@ -63,6 +63,8 @@ static inline const T *dl_opts(const T &value) {
     cui_toast_ex((ui), (title), dl_opts(cui_toast_opts{ __VA_ARGS__ }))
 #define cui_progress(ui, value, ...) \
     cui_progress_ex((ui), (value), dl_opts(cui_progress_opts{ __VA_ARGS__ }))
+#define cui_spinner(ui, size, ...) \
+    cui_spinner_ex((ui), (size), dl_opts(cui_spinner_opts{ __VA_ARGS__ }))
 #define cui_badge(ui, text, ...) \
     cui_badge_ex((ui), (text), dl_opts(cui_badge_opts{ __VA_ARGS__ }))
 #define cui_empty_state(ui, title, ...) \

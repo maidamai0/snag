@@ -104,8 +104,10 @@ static void detail_header(cui_ctx *ui, const job *j) {
  */
 static void detail_facts(cui_ctx *ui, const job *j) {
     cui_column(ui, .width = CUI_FILL, .gap = 8) {
-        char fmt[96];
-        snprintf(fmt, sizeof fmt, "%s · %s", jobs_formats(NULL)[j->format].label,
+        char fmt[128];
+        const char *label = j->format_label[0] ? j->format_label
+                           : jobs_formats(NULL)[j->format].label;
+        snprintf(fmt, sizeof fmt, "%s · %s", label,
                  j->size_bytes > 0 ? "known size" : "size unknown");
         kv(ui, "Source", j->url);
         kv(ui, "Format", fmt);
