@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(dlmanager VERSION 0.1.6 LANGUAGES C CXX)
+project(dlmanager VERSION 0.1.7 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -25,17 +25,20 @@ if(APPLE)
     set(THEME_SOURCES src/platform/macos/mac_theme.cpp)
     set(CORE_PLATFORM_SOURCES
         src/platform/macos/platform.cpp
+        src/platform/macos/webview.cpp
         src/platform/unix/process.cpp)
 elseif(WIN32)
     set(THEME_SOURCES src/platform/generic/mac_theme.cpp)
     set(CORE_PLATFORM_SOURCES
         src/platform/windows/platform.cpp
-        src/platform/windows/process.cpp)
+        src/platform/windows/process.cpp
+        src/platform/generic/webview.cpp)
 else()
     set(THEME_SOURCES src/platform/generic/mac_theme.cpp)
     set(CORE_PLATFORM_SOURCES
         src/platform/linux/platform.cpp
-        src/platform/unix/process.cpp)
+        src/platform/unix/process.cpp
+        src/platform/generic/webview.cpp)
 endif()
 
 add_library(dlcore STATIC
@@ -47,6 +50,10 @@ add_library(dlcore STATIC
 )
 target_include_directories(dlcore PUBLIC src)
 target_link_libraries(dlcore PUBLIC Threads::Threads)
+if(APPLE)
+    set_source_files_properties(src/platform/macos/webview.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
+    target_link_libraries(dlcore PUBLIC "-framework WebKit")
+endif()
 
 add_executable(dlmanager
     src/main.cpp

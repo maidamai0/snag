@@ -14,7 +14,7 @@
 #include "platform/platform.h"
 
 static const char QUEUE_MAGIC[4] = { 'D', 'L', 'Q', 'B' };
-static const uint32_t QUEUE_VERSION = 1;
+static const uint32_t QUEUE_VERSION = 2;
 
 /**
  * \brief Fill a path inside the platform config directory.
@@ -197,6 +197,8 @@ static void encode_job(queue_writer &out, const job *j) {
     rec.str(j->title, sizeof j->title);
     rec.str(j->out_path, sizeof j->out_path);
     rec.str(j->part_path, sizeof j->part_path);
+    rec.str(j->referer, sizeof j->referer);
+    rec.str(j->user_agent, sizeof j->user_agent);
     rec.f64(j->done_bytes);
     rec.f64(j->size_bytes);
     out.u32((uint32_t)rec.data.size());
@@ -206,7 +208,7 @@ static void encode_job(queue_writer &out, const job *j) {
 /**
  * \brief Decode one record payload into a job; leaves defaults when the record is bad.
  */
-static bool decode_job(const unsigned char *p, size_t n, job *j) {
+static bool decode_job(const unsigned char *p, size_t n, uint32_t version, job *j) {
     queue_reader rec{ p, n };
     uint32_t state = 0, format = 0;
     if (!rec.u32(state) || !rec.u32(format)) return false;
@@ -223,6 +225,10 @@ static bool decode_job(const unsigned char *p, size_t n, job *j) {
     if (!rec.str(j->title, sizeof j->title)) return false;
     if (!rec.str(j->out_path, sizeof j->out_path)) return false;
     if (!rec.str(j->part_path, sizeof j->part_path)) return false;
+    if (version >= 2) {
+        if (!rec.str(j->referer, sizeof j->referer)) return false;
+        if (!rec.str(j->user_agent, sizeof j->user_agent)) return false;
+    }
     if (!rec.f64(j->done_bytes) || !rec.f64(j->size_bytes)) return false;
     j->eta_seconds = -1;
     if (j->state == JOB_DONE) j->progress = 1.0f;
@@ -247,7 +253,7 @@ static bool load_bin(job_list *list) {
     uint32_t version = 0, count = 0;
     if (r.left() < 8 || memcmp(file.data(), QUEUE_MAGIC, 4) != 0) return true;
     r.pos = 4;
-    if (!r.u32(version) || version != QUEUE_VERSION || !r.u32(count)) return true;
+    if (!r.u32(version) || (version != 1 && version != QUEUE_VERSION) || !r.u32(count)) return true;
     if (count > DL_MAX_JOBS) count = DL_MAX_JOBS;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t rec_len = 0;
@@ -255,7 +261,7 @@ static bool load_bin(job_list *list) {
         queue_reader rec{ r.p + r.pos, rec_len };
         r.pos += rec_len;
         job j;
-        if (!decode_job(rec.p, rec.len, &j)) break;
+        if (!decode_job(rec.p, rec.len, version, &j)) break;
         list->items[list->count++] = j;
     }
     return true;

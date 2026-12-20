@@ -2,6 +2,9 @@
 
 Desktop download manager built with [CUI](https://github.com/yappologistic/CUI).
 It queues video and audio links and downloads them with `yt-dlp` + `aria2c`.
+Direct `.m3u8` (HLS) links work on every platform. On macOS, supported video
+pages open a WebView window for the page check, then queue the extracted
+stream URL.
 Website: <https://maidamai0.github.io/snag/>
 
 ## Platforms
@@ -16,7 +19,7 @@ Snag calls these tools from `PATH`:
 
 - `yt-dlp` — resolves the page and drives the download
 - `aria2c` — downloads the media bytes with multiple connections
-- `ffmpeg` — merges video + audio and makes thumbnails
+- `ffmpeg` — merges video + audio, decrypts/remuxes HLS and makes thumbnails
 - `curl` — fetches thumbnails
 
 On Windows install them with WinGet, Scoop or Chocolatey so their folders are
@@ -51,7 +54,7 @@ cmake --build build --config Release --target package
 ## Tests
 
 `test_jobs` runs the manager against a local HTTP server. It needs `yt-dlp`,
-`aria2c` and `python3` on `PATH`, and is built on Unix only.
+`aria2c`, `ffmpeg` and `python3` on `PATH`, and is built on Unix only.
 
 ```
 ./build/test_jobs

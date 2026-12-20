@@ -15,7 +15,7 @@
 #define YTDLP "yt-dlp"
 
 #define META_TEMPLATE \
-    "before_dl:META\t%(title)s\t%(duration)s\t%(ext)s\t%(filename)s" \
+    "before_dl:META\t%(title)s\t%(duration)s\t%(protocol)s\t%(ext)s\t%(filename)s" \
     "\t%(filesize,filesize_approx)s\t%(thumbnail)s"
 #define DL_TEMPLATE \
     "download:DL\t%(progress.downloaded_bytes)s\t%(progress.total_bytes)s" \
@@ -27,9 +27,9 @@
  * \brief A small argv builder: every string lives in its own slot, built before fork.
  */
 typedef struct {
-    char *argv[32];
+    char *argv[40];
     int argc;
-    char buf[24][768];
+    char buf[32][1024];
     int used;
 } cmd;
 
@@ -40,7 +40,7 @@ typedef struct {
  * caller never writes past the fixed arrays.
  */
 static const char *cmd_addf(cmd *c, const char *fmt, ...) {
-    if (c->argc >= 32 || c->used >= 24) return "";
+    if (c->argc >= 40 || c->used >= 32) return "";
     char *slot = c->buf[c->used++];
     va_list ap;
     va_start(ap, fmt);
@@ -91,17 +91,23 @@ static void build_cmd(cmd *c, const job *j, double limit) {
     cmd_addf(c, "%s", "--downloader");
     cmd_addf(c, "%s", "aria2c");
     cmd_addf(c, "%s", "--downloader-args");
+    /* Retries matter: googlevideo sometimes drops a TLS handshake on one of
+       aria2c's 16 connections, and aria2c aborts the whole file instead of
+       opening a new one unless max-tries is raised. Do not turn off aria2's
+       console readout: yt-dlp parses it for progress. */
+    cmd_addf(c, "%s", "aria2c:--max-tries=10 --retry-wait=2");
     if (limit > 0) {
-        /* aria2c takes plain bytes/sec here; a B suffix is an error.
-           Do not turn off aria2's console readout: yt-dlp parses it for
-           progress. Those lines are dropped from our log in jobs.c.
-           Retries matter: googlevideo sometimes drops a TLS handshake on
-           one of aria2c's 16 connections, and aria2c aborts the whole file
-           instead of opening a new one unless max-tries is raised. */
-        cmd_addf(c, "aria2c:--max-tries=10 --retry-wait=2 --max-overall-download-limit=%.0f",
-                 limit);
-    } else {
-        cmd_addf(c, "%s", "aria2c:--max-tries=10 --retry-wait=2");
+        /* yt-dlp passes this to aria2c and enforces it for HLS/ffmpeg too. */
+        cmd_addf(c, "%s", "--limit-rate");
+        cmd_addf(c, "%.0f", limit);
+    }
+    if (j->referer[0]) {
+        cmd_addf(c, "%s", "--referer");
+        cmd_addf(c, "%s", j->referer);
+    }
+    if (j->user_agent[0]) {
+        cmd_addf(c, "%s", "--user-agent");
+        cmd_addf(c, "%s", j->user_agent);
     }
     cmd_addf(c, "-f");
     cmd_addf(c, "%s", fmt->selector);
@@ -156,8 +162,8 @@ static double num_or_neg1(const char *s) {
 /**
  * \brief Apply a META line: title, destination paths, size and thumbnail URL.
  *
- * Fields after the META tag are tab separated: title, duration, ext, filename,
- * filesize, thumbnail. "NA" means the field has no value.
+ * Fields after the META tag are tab separated: title, duration, protocol, ext,
+ * filename, filesize, thumbnail. "NA" means the field has no value.
  */
 static void parse_meta(job *j, const char *line) {
     char buf[1024];
@@ -165,11 +171,14 @@ static void parse_meta(job *j, const char *line) {
     char *p = buf;
     const char *title = take_field(&p);
     take_field(&p);                 /* duration, unused for now */
+    const char *proto = take_field(&p);
     take_field(&p);                 /* ext, the format label already covers it */
     const char *dest = take_field(&p);
     double total = num_or_neg1(take_field(&p));
     const char *thumb = take_field(&p);
-    if (title && *title) dl_utf8_copy(j->title, sizeof j->title, title);
+    if (proto) j->hls = strstr(proto, "m3u8") != NULL || strstr(proto, "hls") != NULL;
+    if (title && *title && strcmp(j->title, j->url) == 0)
+        dl_utf8_copy(j->title, sizeof j->title, title);
     if (thumb && *thumb && strcmp(thumb, "NA") != 0)
         snprintf(j->thumb_url, sizeof j->thumb_url, "%s", thumb);
     if (dest && *dest && strcmp(dest, "NA") != 0) {

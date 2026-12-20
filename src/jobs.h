@@ -64,12 +64,15 @@ const dl_format *jobs_formats(int *count);
 typedef struct {
     int id;                 /**< stable for the life of the job; control calls use it */
     char url[384];
+    char referer[384];      /**< page URL passed as yt-dlp Referer; empty for direct jobs */
+    char user_agent[256];   /**< page user agent passed to yt-dlp; empty for default */
     char title[160];
     char source[96];        /**< host and chosen format, shown under the title */
     char dir[256];
     char out_path[384];
     char part_path[384];    /**< the ".part" file, removed on cancel, kept on retry */
     int format;             /**< index into jobs_formats() */
+    bool hls;               /**< runtime: this job resolved to an m3u8 stream */
     job_state state;
     float progress;         /**< 0..1 of the bytes of the current file */
     double size_bytes;      /**< -1 when unknown */
@@ -134,6 +137,20 @@ void job_log_add(job *j, const char *line);
  *         is already live in that folder (two writers would clobber files)
  */
 int jobs_add(const char *url, int format, const char *dir);
+
+/**
+ * \brief Queue a job with page metadata captured by a WebView.
+ *
+ * \param url direct media URL for yt-dlp
+ * \param format index into jobs_formats(); out-of-range values fall back to 0
+ * \param dir output folder
+ * \param referer page URL for --referer; may be nullptr or empty
+ * \param user_agent browser UA for --user-agent; may be nullptr or empty
+ * \param title initial readable title; nullptr or empty uses url
+ * \return the new job id (> 0), or -1 when full or already live in that dir
+ */
+int jobs_add_ex(const char *url, int format, const char *dir,
+                const char *referer, const char *user_agent, const char *title);
 
 /**
  * \brief Stop a running job's process group with SIGSTOP.

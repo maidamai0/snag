@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 #include <time.h>
 #include <unistd.h>
 
@@ -18,6 +19,7 @@
 #define PORT "8791"
 #define GOOD_URL "http://127.0.0.1:" PORT "/blob.mp4"
 #define BAD_URL "http://127.0.0.1:1/nope.mp4"
+#define HLS_URL "http://127.0.0.1:" PORT "/hls/index.m3u8"
 #define OUT_DIR "/tmp/dlmanager_test/out"
 
 static job_list view;
@@ -64,6 +66,19 @@ static bool wait_bytes(int id, double bytes, int seconds) {
 }
 
 /**
+ * \brief Wait until the job reports a positive speed.
+ */
+static bool wait_speed(int id, int seconds) {
+    for (int i = 0; i < seconds * 10; i++) {
+        job *j = row(id);
+        if (!j) return false;
+        if (j->speed > 0) return true;
+        usleep(100 * 1000);
+    }
+    return false;
+}
+
+/**
  * \brief Wait until the job has recorded a part-file path.
  */
 static bool wait_part(int id, int seconds) {
@@ -95,6 +110,78 @@ static bool make_fixture(void) {
     for (int i = 0; i < 192; i++) fwrite(block, 1, sizeof block, f);
     fclose(f);
     return true;
+}
+
+
+/**
+ * \brief Build a short VOD HLS playlist and TS segments for the local server.
+ */
+static bool make_hls_fixture(void) {
+    system("mkdir -p " TEST_DIR "/hls");
+    const char *cmd =
+        "ffmpeg -y -hide_banner -loglevel error "
+        "-f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=440 "
+        "-t 8 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac "
+        "-f hls -hls_time 1 -hls_playlist_type vod "
+        "-hls_segment_filename '" TEST_DIR "/hls/seg%03d.ts' "
+        "'" TEST_DIR "/hls/index.m3u8'";
+    if (system(cmd) != 0) return false;
+    FILE *f = fopen(TEST_DIR "/hls/index.m3u8", "rb");
+    if (!f) return false;
+    fclose(f);
+    return true;
+}
+
+/**
+ * \brief True while an HLS temp fragment or .ytdl file exists in OUT_DIR.
+ */
+static bool hls_temp_present(void) {
+    std::string cmd = "ls " OUT_DIR "/index.mp4.part* " OUT_DIR "/index.mp4.ytdl 2>/dev/null | head -1";
+    FILE *p = popen(cmd.c_str(), "r");
+    if (!p) return false;
+    char buf[64] = { 0 };
+    bool any = fgets(buf, sizeof buf, p) != nullptr;
+    pclose(p);
+    return any;
+}
+
+/**
+ * \brief Wait for an HLS temp file to appear.
+ */
+static bool wait_hls_temp(int seconds) {
+    for (int i = 0; i < seconds * 5; i++) {
+        if (hls_temp_present()) return true;
+        usleep(200 * 1000);
+    }
+    return false;
+}
+
+/**
+ * \brief HLS downloads to MP4, and cancel removes fragment temp files.
+ */
+static void test_hls(void) {
+    jobs_set_limit(0);
+    system("rm -f " OUT_DIR "/index.mp4 " OUT_DIR "/index.mp4.part* " OUT_DIR "/index.mp4.ytdl");
+    int h = jobs_add(HLS_URL, 0, OUT_DIR);
+    check(wait_for(h, JOB_DONE, 60) == JOB_DONE, "HLS job finishes as MP4");
+    jobs_snapshot(&view);
+    bool done_ok = false;
+    for (int i = 0; i < view.count; i++)
+        if (view.items[i].id == h && view.items[i].out_path[0])
+            done_ok = access(view.items[i].out_path, F_OK) == 0;
+    check(done_ok, "HLS output file exists");
+    jobs_clear_finished();
+
+    system("rm -f " OUT_DIR "/index.mp4 " OUT_DIR "/index.mp4.part* " OUT_DIR "/index.mp4.ytdl");
+    jobs_set_limit(50 * 1024);
+    int c = jobs_add(HLS_URL, 0, OUT_DIR);
+    check(wait_hls_temp(20), "HLS temp file appears while downloading");
+    check(wait_speed(c, 10), "HLS progress reports a live speed");
+    jobs_cancel(c);
+    usleep(700 * 1000);
+    check(row(c) == nullptr, "HLS cancel removes the row");
+    check(!hls_temp_present(), "HLS cancel removes fragment and .ytdl files");
+    jobs_set_limit(0);
 }
 
 
@@ -175,6 +262,33 @@ static void test_persistence(void) {
 
 
 /**
+ * \brief Captured page metadata survives a queue save and load.
+ */
+static void test_job_meta(void) {
+    jobs_clear_finished();
+    jobs_add_ex("http://127.0.0.1:1/meta.mp4", 0, OUT_DIR,
+                "https://example.com/videos/one/", "SnagTestUA/1.0",
+                "Captured Page Title");
+    jobs_shutdown();
+    jobs_init();
+    jobs_snapshot(&view);
+    bool ok = false;
+    int restored_id = -1;
+    for (int i = 0; i < view.count; i++) {
+        job *j = &view.items[i];
+        if (strcmp(j->url, "http://127.0.0.1:1/meta.mp4") != 0) continue;
+        restored_id = j->id;
+        ok = strcmp(j->referer, "https://example.com/videos/one/") == 0 &&
+             strcmp(j->user_agent, "SnagTestUA/1.0") == 0 &&
+             strcmp(j->title, "Captured Page Title") == 0;
+    }
+    check(ok, "captured referer, UA and title survive restart");
+    if (restored_id > 0) jobs_cancel(restored_id);
+    jobs_snapshot(&view);
+    check(view.count == 0, "metadata test job was removed");
+}
+
+/**
  * \brief A truncated queue file loads as an empty queue without crashing.
  */
 static void test_corrupt_queue(void) {
@@ -199,14 +313,16 @@ int main(void) {
     /* keep the real ~/.config/dlmanager out of this test */
     setenv("HOME", TEST_DIR "/home", 1);
     system("rm -rf " TEST_DIR " && mkdir -p " TEST_DIR "/home " TEST_DIR "/out");
-    if (!make_fixture()) { printf("cannot write fixture\n"); return 2; }
+    if (!make_fixture() || !make_hls_fixture()) { printf("cannot write fixture\n"); return 2; }
     system("python3 -m http.server " PORT " --directory " TEST_DIR " >/dev/null 2>&1 &");
     usleep(800 * 1000);
 
     system("rm -rf " OUT_DIR " && mkdir -p " OUT_DIR);
     jobs_init();
     test_controls();
+    test_hls();
     test_persistence();
+    test_job_meta();
     test_corrupt_queue();
 
     jobs_shutdown();

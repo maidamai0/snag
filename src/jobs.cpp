@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "platform/process.h"
 #include "store.h"
@@ -265,14 +266,36 @@ static void remove_at(int i) {
 }
 
 /**
- * \brief Delete a job's part file and aria2 control file.
+ * \brief Delete a job's part file, aria2 control file and HLS fragment files.
  */
 static void drop_part(job *j) {
-    if (!j->part_path[0]) return;
-    std::remove(j->part_path);
-    char ctl[512];
-    snprintf(ctl, sizeof ctl, "%s.aria2", j->part_path);
-    std::remove(ctl);
+    if (!j->part_path[0] && !j->out_path[0]) return;
+    if (j->part_path[0]) {
+        char ctl[560];
+        snprintf(ctl, sizeof ctl, "%s.aria2", j->part_path);
+        std::remove(ctl);
+    }
+    std::string base = j->out_path[0] ? j->out_path : j->part_path;
+    if (base.size() > 5 && base.compare(base.size() - 5, 5, ".part") == 0)
+        base.resize(base.size() - 5);
+    std::filesystem::path bp(base);
+    std::string name = bp.filename().string();
+    std::filesystem::path dir = bp.parent_path();
+    if (dir.empty()) dir = ".";
+    std::error_code ec;
+    std::vector<std::filesystem::path> victims;
+    if (!name.empty()) {
+        for (auto it = std::filesystem::directory_iterator(dir, ec);
+             !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) continue;
+            std::string fn = it->path().filename().string();
+            if (fn == name + ".part" || fn == name + ".ytdl" ||
+                fn.rfind(name + ".part-Frag", 0) == 0)
+                victims.push_back(it->path());
+        }
+    }
+    for (const auto &path : victims) std::filesystem::remove(path, ec);
     j->part_path[0] = '\0';
 }
 
@@ -521,7 +544,7 @@ static void poll_progress(void) {
         child_slot *s = &gm.slots[i];
         if (s->cp.pid == 0) continue;
         job *j = find_job(s->job_id);
-        if (!j || !j->part_path[0]) continue;
+        if (!j || j->hls || !j->part_path[0]) continue;
         if (j->state != JOB_DOWNLOADING && j->state != JOB_MERGING) continue;
 
         std::error_code ec;
@@ -644,6 +667,14 @@ void jobs_shutdown(void) {
  * \brief Queue a new job; -1 when full or the same live url exists in that dir.
  */
 int jobs_add(const char *url, int format, const char *dir) {
+    return jobs_add_ex(url, format, dir, NULL, NULL, NULL);
+}
+
+/**
+ * \brief Queue a job with page metadata captured by a WebView.
+ */
+int jobs_add_ex(const char *url, int format, const char *dir,
+                const char *referer, const char *user_agent, const char *title) {
     gm.lock.lock();
     int id = -1;
     /* Two live rows for the same url and folder would write the same files:
@@ -660,7 +691,10 @@ int jobs_add(const char *url, int format, const char *dir) {
         j->id = gm.next_id++;
         id = j->id;
         snprintf(j->url, sizeof j->url, "%s", url);
-        snprintf(j->title, sizeof j->title, "%s", url);
+        if (title && *title) dl_utf8_copy(j->title, sizeof j->title, title);
+        else dl_utf8_copy(j->title, sizeof j->title, url);
+        if (referer) snprintf(j->referer, sizeof j->referer, "%s", referer);
+        if (user_agent) snprintf(j->user_agent, sizeof j->user_agent, "%s", user_agent);
         snprintf(j->dir, sizeof j->dir, "%s", dir);
         j->format = format >= 0 && format < 3 ? format : 0;
         j->state = JOB_QUEUED;

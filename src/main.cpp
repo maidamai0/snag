@@ -4,6 +4,7 @@
  */
 #include <cui/cui.h>
 #include <cui/cui_app.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,72 @@ static void apply_theme(cui_ctx *ui, app_ui *s, const dl_settings *settings) {
     mac_theme_sync(ui, s->theme_mode);
 }
 
+
+/**
+ * \brief FNV-1a hash for a short hostname slice.
+ */
+static uint32_t host_hash(const char *s, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+/**
+ * \brief True when host is a known HLS page host or one of its subdomains.
+ */
+static bool is_capture_host(const char *host) {
+    static const struct { uint32_t hash; size_t len; } bases[] = {
+        { 0x5efe42e3u, 8 },   /* primary host */
+        { 0xcf3d6e58u, 7 },   /* alternate host */
+    };
+    size_t h = strlen(host);
+    for (size_t i = 0; i < sizeof bases / sizeof bases[0]; i++) {
+        size_t n = bases[i].len;
+        if (h == n && host_hash(host, n) == bases[i].hash) return true;
+        if (h > n && host[h - n - 1] == '.' && host_hash(host + h - n, n) == bases[i].hash)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * \brief True for a known HLS video page URL that needs a page WebView capture.
+ */
+static bool is_capture_page_url(const char *url) {
+    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) return false;
+    const char *p = strstr(url, "://");
+    if (!p) return false;
+    p += 3;
+    const char *end = strpbrk(p, "/?#");
+    size_t hlen = end ? (size_t)(end - p) : strlen(p);
+    if (hlen >= 128) return false;
+    char host[128];
+    memcpy(host, p, hlen);
+    host[hlen] = '\0';
+    char *colon = strrchr(host, ':');
+    if (colon) *colon = '\0';
+    if (!is_capture_host(host)) return false;
+    const char *path = end && *end ? end : "";
+    return strncmp(path, "/videos/", 8) == 0;
+}
+
+/**
+ * \brief Add a job and select it when the queue was empty.
+ */
+static void queue_job(cui_ctx *ui, app_ui *s, int format, const char *url,
+                      const char *referer, const char *ua, const char *title) {
+    const char *dir = s->folder_idx == 1 ? "~/Movies" : s->out_dir;
+    int id = jobs_add_ex(url, format, dir, referer, ua, title);
+    if (id < 0) {
+        cui_toast(ui, "Already in the queue", .tone = CUI_TONE_WARNING);
+        return;
+    }
+    if (s->jobs->count == 0) s->selected = 0;
+}
+
 /**
  * \brief Carry out the job and settings actions the panels asked for.
  */
@@ -154,12 +221,23 @@ static void handle_wants(cui_ctx *ui, app_ui *s) {
     job_list *view = s->jobs;
     if (s->want_add) {
         s->want_add = false;
-        if (s->url[0]) {
-            int id = jobs_add(s->url, s->format_idx,
-                              s->folder_idx == 1 ? "~/Movies" : s->out_dir);
-            if (id < 0) cui_toast(ui, "Already in the queue", .tone = CUI_TONE_WARNING);
+        if (s->url[0] && is_capture_page_url(s->url)) {
+            if (!platform_capture_supported()) {
+                cui_toast(ui, "Paste the direct .m3u8 link on this platform",
+                          .tone = CUI_TONE_WARNING);
+            } else {
+                platform_capture_result cap{};
+                if (platform_capture_m3u8(s->url, &cap))
+                    queue_job(ui, s, s->format_idx, cap.url, cap.referer,
+                              cap.user_agent, cap.title);
+                else
+                    cui_toast(ui, "Page check cancelled or no video link found",
+                              .tone = CUI_TONE_WARNING);
+            }
             s->url[0] = '\0';
-            if (view->count > 0 && s->selected < 0) s->selected = 0;
+        } else if (s->url[0]) {
+            queue_job(ui, s, s->format_idx, s->url, NULL, NULL, NULL);
+            s->url[0] = '\0';
         }
     }
     if (s->want_save_settings) {
