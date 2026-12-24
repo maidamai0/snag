@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <string>
+
 #include "platform/platform.h"
 #include "platform/process.h"
 
@@ -62,6 +64,22 @@ static const char *expand_home(const char *dir, char *buf, size_t cap) {
         }
     }
     return dir;
+}
+
+/**
+ * \brief Turn a title into one literal file name for yt-dlp's -o template.
+ *
+ * yt-dlp only cleans the values it fills in itself, so characters that are
+ * not allowed in file names, and "%", are handled here.
+ */
+static std::string literal_name(const char *title) {
+    std::string out;
+    for (const char *p = title; *p; p++) {
+        if ((unsigned char)*p < 0x20 || strchr("/\\:*?\"<>|", *p)) out += '_';
+        else if (*p == '%') out += "%%";
+        else out += *p;
+    }
+    return out;
 }
 
 /**
@@ -120,9 +138,11 @@ static void build_cmd(cmd *c, const job *j, double limit) {
         cmd_addf(c, "%s", "mp4");
     }
     cmd_addf(c, "-o");
-    cmd_addf(c, "%s/%%(title)s.%%(ext)s", dir);
+    /* a resolved stream has no title of its own, only a random file name */
+    if (j->media_url[0]) cmd_addf(c, "%s/%s.%%(ext)s", dir, literal_name(j->title).c_str());
+    else cmd_addf(c, "%s/%%(title)s.%%(ext)s", dir);
     cmd_addf(c, "%s", "--no-playlist");
-    cmd_addf(c, "%s", j->url);
+    cmd_addf(c, "%s", j->media_url[0] ? j->media_url : j->url);
     c->argv[c->argc] = NULL;
 }
 

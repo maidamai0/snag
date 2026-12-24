@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(dlmanager VERSION 0.1.8 LANGUAGES C CXX)
+project(dlmanager VERSION 0.1.9 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -44,6 +44,7 @@ endif()
 add_library(dlcore STATIC
     src/deps.cpp
     src/jobs.cpp
+    src/resolve.cpp
     src/store.cpp
     src/ytdlp.cpp
     ${CORE_PLATFORM_SOURCES}
@@ -140,4 +141,6 @@ if(NOT WIN32)
     target_link_libraries(test_jobs PRIVATE dlcore)
     add_executable(test_formats tests/test_formats.cpp)
     target_link_libraries(test_formats PRIVATE dlcore)
+    add_executable(test_resolve tests/test_resolve.cpp)
+    target_link_libraries(test_resolve PRIVATE dlcore)
 endif()

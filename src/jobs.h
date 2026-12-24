@@ -129,6 +129,8 @@ typedef struct {
     char url[384];
     char referer[384];      /**< page URL passed as yt-dlp Referer; empty for direct jobs */
     char user_agent[256];   /**< page user agent passed to yt-dlp; empty for default */
+    char media_url[1024];   /**< runtime: URL from resolve.h, used instead of url; it
+                                 expires, so it is never saved and each start clears it */
     char title[160];
     char source[96];        /**< host and chosen format, shown under the title */
     char dir[256];

@@ -13,16 +13,19 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
 #include "platform/process.h"
+#include "resolve.h"
 #include "store.h"
 #include "ytdlp.h"
 
 #define MAX_SLOTS 8
 #define LINE_BUF 1024
 #define TICK_MS 50
+#define RESOLVE_MAX_OUTPUT (4u * 1024 * 1024)
 
 static const dl_format formats[] = {
     { "1080p MP4", "bv*[height<=1080]+ba/b[height<=1080]/b", true, false },
@@ -38,6 +41,8 @@ typedef struct {
     size_t linelen;
     double last_bytes;      /**< part file size at the last progress sample */
     double last_time;       /**< seconds at the last sample */
+    bool resolving;         /**< the child is a resolve_spawn() fetch, not yt-dlp */
+    std::string resolve_output;   /**< what that fetch printed so far */
 } child_slot;
 
 static struct {
@@ -734,6 +739,22 @@ static bool duplicate_active(const job *self) {
 
 
 /**
+ * \brief Hand a freshly spawned child to a slot. Caller holds gm.lock.
+ *
+ * \param resolving true for a resolve_spawn() child, false for yt-dlp
+ */
+static void slot_start(child_slot *slot, const child_proc &cp, int job_id, bool resolving) {
+    slot->cp = cp;
+    slot->job_id = job_id;
+    slot->pipe_open = cp.io != 0;
+    slot->linelen = 0;
+    slot->last_bytes = 0;
+    slot->last_time = now_seconds();
+    slot->resolving = resolving;
+    slot->resolve_output.clear();
+}
+
+/**
  * \brief Start queued jobs while there are free slots. Caller holds gm.lock.
  */
 static void start_queued(void) {
@@ -757,6 +778,7 @@ static void start_queued(void) {
         j->eta_seconds = -1;
         j->error[0] = '\0';
         j->log_count = 0;
+        j->media_url[0] = '\0';
 
         child_proc cp{};
         if (!ytdlp_spawn(j, gm.settings.limit_bps, &cp)) {
@@ -764,12 +786,7 @@ static void start_queued(void) {
             j->state = JOB_FAILED;
             continue;
         }
-        slot->cp = cp;
-        slot->job_id = j->id;
-        slot->pipe_open = cp.io != 0;
-        slot->linelen = 0;
-        slot->last_bytes = 0;
-        slot->last_time = now_seconds();
+        slot_start(slot, cp, j->id, false);
         active++;
     }
 }
@@ -856,6 +873,11 @@ static void read_slot(child_slot *s) {
             s->pipe_open = false;
             break;
         }
+        if (s->resolving) {
+            if (s->resolve_output.size() < RESOLVE_MAX_OUTPUT)
+                s->resolve_output.append(chunk, (size_t)got);
+            continue;
+        }
         for (int k = 0; k < got; k++) {
             char c = chunk[k];
             /* aria2c ends its readout line with a bare \r, our own lines with \n */
@@ -876,7 +898,57 @@ static void poll_read(void) {
 }
 
 /**
- * \brief Mark a job finished from its child's exit code. Caller holds gm.lock.
+ * \brief After yt-dlp failed, look for the media URL with resolve.h.
+ *
+ * Runs at most once per start: a job that already has a media URL failed for
+ * another reason. Caller holds gm.lock.
+ *
+ * \return false when there is no fallback and the job has failed
+ */
+static bool start_resolve(child_slot *s, job *j) {
+    if (j->media_url[0] || j->state != JOB_DOWNLOADING) return false;
+    child_proc cp{};
+    if (!resolve_spawn(j->url, &cp)) return false;
+    j->error[0] = '\0';
+    job_log_add(j, "yt-dlp cannot read this page, looking for the stream");
+    slot_start(s, cp, j->id, true);
+    return true;
+}
+
+/**
+ * \brief Restart yt-dlp on the media URL a resolver found. Caller holds gm.lock.
+ */
+static void finish_resolve(child_slot *s, job *j) {
+    /* paused just as the fetch ended: resume has no child and starts over */
+    if (j->state == JOB_PAUSED) return;
+
+    resolved_media media;
+    if (!resolve_parse(j->url, s->resolve_output.c_str(), &media)) {
+        j->state = JOB_FAILED;
+        snprintf(j->error, sizeof j->error, "No video link found on this page");
+        return;
+    }
+    snprintf(j->media_url, sizeof j->media_url, "%s", media.url);
+    snprintf(j->referer, sizeof j->referer, "%s", media.referer);
+    snprintf(j->user_agent, sizeof j->user_agent, "%s", media.user_agent);
+    /* keep a title that is already set: it names the part files on a retry */
+    if (media.title[0] && strcmp(j->title, j->url) == 0)
+        dl_utf8_copy(j->title, sizeof j->title, media.title);
+    gm.dirty = true;
+
+    child_proc cp{};
+    if (!ytdlp_spawn(j, gm.settings.limit_bps, &cp)) {
+        j->state = JOB_FAILED;
+        snprintf(j->error, sizeof j->error, "yt-dlp not found on PATH");
+        return;
+    }
+    slot_start(s, cp, j->id, false);
+}
+
+/**
+ * \brief Finish a job, or start its next step, from its child's exit code.
+ *
+ * Caller holds gm.lock.
  */
 static void finish_slot(child_slot *s, int code) {
     if (s->linelen > 0) dispatch_line(s);
@@ -887,6 +959,11 @@ static void finish_slot(child_slot *s, int code) {
 
     job *j = find_job(job_id);
     if (!j) return;                       /* row was cancelled while running */
+    if (s->resolving) {
+        finish_resolve(s, j);
+        return;
+    }
+    if (code != 0 && code != 127 && start_resolve(s, j)) return;
 
     if (code == 0) {
         j->state = JOB_DONE;

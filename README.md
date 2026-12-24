@@ -4,7 +4,8 @@ Desktop download manager built with [CUI](https://github.com/yappologistic/CUI).
 It queues video and audio links and downloads them with `yt-dlp` + `aria2c`.
 Direct `.m3u8` (HLS) links work on every platform. On macOS, supported video
 pages open a WebView window for the page check, then queue the extracted
-stream URL.
+stream URL. When `yt-dlp` cannot read a page, Snag tries its own page resolvers
+(`src/resolve.cpp`) to find the stream.
 Website: <https://maidamai0.github.io/snag/>
 
 ## Platforms
@@ -20,7 +21,7 @@ Snag calls these tools from `PATH`:
 - `yt-dlp` — resolves the page and drives the download
 - `aria2c` — downloads the media bytes with multiple connections
 - `ffmpeg` — merges video + audio, decrypts/remuxes HLS and makes thumbnails
-- `curl` — fetches thumbnails
+- `curl` — fetches thumbnails and pages `yt-dlp` cannot read
 
 On Windows install them with WinGet, Scoop or Chocolatey so their folders are
 on `PATH`, for example:
@@ -59,3 +60,5 @@ cmake --build build --config Release --target package
 ```
 ./build/test_jobs
 ```
+
+`test_resolve` checks the page resolvers the same way and needs the same tools.
