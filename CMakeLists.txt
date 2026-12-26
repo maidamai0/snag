@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
-project(dlmanager VERSION 0.1.9 LANGUAGES C CXX)
+
+# Must be set before project(). Without them the app is built only for the
+# chip and macOS version of the build machine. Other systems ignore both.
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS CPU types")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest supported macOS")
+
+project(dlmanager VERSION 0.1.10 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
