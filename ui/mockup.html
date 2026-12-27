@@ -238,6 +238,9 @@
   .empty .icon { width: 40px; height: 40px; border-radius: 50%; background: var(--subtle); display: flex; align-items: center; justify-content: center; color: var(--text-3); margin-bottom: var(--s2); }
   .empty h3 { font-size: 15px; font-weight: 600; }
   .empty p { font-size: 13px; color: var(--text-2); max-width: 30ch; }
+  .empty-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); }
+  .empty-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-raised); }
+  .empty-card .empty { min-height: 240px; }
 
   /* ---------- dialogs ---------- */
   .dialog-stage {
@@ -587,12 +590,84 @@
               <button class="btn primary"><svg><use href="#i-plus"/></svg>Add download</button>
             </div>
             <div class="empty">
-              <div class="icon"><svg><use href="#i-list"/></svg></div>
+              <div class="icon"><svg><use href="#i-alert"/></svg></div>
               <h3>No failed downloads</h3>
               <p>Everything in this filter is clear.</p>
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     QUEUE EMPTY STATES
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Queue empty states — replacement icons</h2><span>each empty state uses the same icon as its sidebar filter</span></div>
+  <div class="notes">
+    <div class="note">
+      <h3>Why change it</h3>
+      <p>The list icon was a generic fallback. It did not match the Queued row in the sidebar. Each empty state now uses the same icon as the filter that produced it.</p>
+    </div>
+    <div class="note">
+      <h3>Mapping</h3>
+      <ul>
+        <li>Downloading → download</li>
+        <li>Queued → clock</li>
+        <li>Paused → pause</li>
+        <li>Done → check circle</li>
+        <li>Failed → alert circle</li>
+        <li>Search → search</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>Kept the same</h3>
+      <p>Title, description, centered layout, and hiding the detail pane when nothing is visible stay unchanged.</p>
+    </div>
+  </div>
+  <div class="empty-grid">
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-download"/></svg></div>
+        <h3>No downloads running</h3>
+        <p>Started downloads appear here.</p>
+      </div>
+    </div>
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-clock"/></svg></div>
+        <h3>Nothing queued</h3>
+        <p>New links wait here.</p>
+      </div>
+    </div>
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-pause"/></svg></div>
+        <h3>Nothing paused</h3>
+        <p>Paused downloads appear here.</p>
+      </div>
+    </div>
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-check"/></svg></div>
+        <h3>No finished downloads</h3>
+        <p>Completed downloads appear here.</p>
+      </div>
+    </div>
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-alert"/></svg></div>
+        <h3>No failed downloads</h3>
+        <p>Everything in this filter is clear.</p>
+      </div>
+    </div>
+    <div class="empty-card">
+      <div class="empty">
+        <div class="icon"><svg><use href="#i-search"/></svg></div>
+        <h3>No matches</h3>
+        <p>Try another search.</p>
       </div>
     </div>
   </div>

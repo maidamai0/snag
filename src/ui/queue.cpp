@@ -361,26 +361,32 @@ static void queue_empty_text(const app_ui *s, const char **title,
     case DL_FILTER_DOWNLOADING:
         *title = "No downloads running";
         *desc = "Started downloads appear here.";
+        *icon = CUI_ICON_DOWNLOAD;
         break;
     case DL_FILTER_QUEUED:
         *title = "Nothing queued";
         *desc = "New links wait here.";
+        *icon = CUI_ICON_CLOCK;
         break;
     case DL_FILTER_PAUSED:
         *title = "Nothing paused";
         *desc = "Paused downloads appear here.";
+        *icon = CUI_ICON_PAUSE;
         break;
     case DL_FILTER_DONE:
         *title = "No finished downloads";
         *desc = "Completed downloads appear here.";
+        *icon = CUI_ICON_CIRCLE_CHECK;
         break;
     case DL_FILTER_FAILED:
         *title = "No failed downloads";
         *desc = "Everything in this filter is clear.";
+        *icon = CUI_ICON_CIRCLE_ALERT;
         break;
     default:
         *title = "No downloads";
         *desc = "Nothing in this view.";
+        *icon = CUI_ICON_DOWNLOAD;
         break;
     }
 }
