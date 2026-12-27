@@ -7,6 +7,9 @@
 
 #include "ui.h"
 #include "cui_cpp.h"
+#include "tokens.h"
+
+namespace tok = ui_tokens;
 
 /**
  * \brief True when the input looks like a web link worth probing.
@@ -75,7 +78,7 @@ void ui_add_dialog(cui_ctx *ui, app_ui *s) {
                  s->add.probe_state == DL_PROBE_FAILED;
 
     cui_dialog(ui, "Add download", &s->add.open, .width = 480) {
-        cui_column(ui, .width = CUI_FILL, .gap = 14) {
+        cui_column(ui, .width = CUI_FILL, .gap = tok::space_4) {
             char url_id[32];
             snprintf(url_id, sizeof url_id, "add-url-%u", s->add.seq);
             int typed = cui_input(ui, url_id, s->add.url, sizeof s->add.url,
@@ -90,7 +93,7 @@ void ui_add_dialog(cui_ctx *ui, app_ui *s) {
                 s->add.probe_count = 0;
                 s->add.probe_url[0] = '\0';
             }
-            cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_END) {
+            cui_row(ui, .width = CUI_FILL, .gap = tok::space_3, .align = CUI_ALIGN_END) {
                 bool format_disabled = !s->add.url[0] || probing ||
                                        s->add.probe_state == DL_PROBE_IDLE;
                 cui_select(ui, "add-format", labels, nformats, &s->add.format_idx,
@@ -100,22 +103,26 @@ void ui_add_dialog(cui_ctx *ui, app_ui *s) {
                            .label = "Save to", .width = CUI_FILL);
             }
             if (probing) {
-                cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                cui_row(ui, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
                     cui_spinner(ui, 14, .style = CUI_SPINNER_COMET);
-                    cui_text(ui, "Reading formats from this link…",
+                    cui_text(ui, "Reading formats from this link…", .size = 12,
                              .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
                 }
             } else if (s->add.url[0] && s->add.probe_state == DL_PROBE_FAILED) {
-                cui_text(ui, "Could not read formats. Add will let yt-dlp choose.",
-                         .color = CUI_COLOR_WARNING, .nowrap = true);
+                cui_box(ui, .width = CUI_FILL, .pad = tok::space_3,
+                        .bg = CUI_COLOR_SURFACE_MUTED,
+                        .radius = tok::radius_md) {
+                    cui_text(ui, "Could not read formats. Add will let yt-dlp choose.",
+                             .size = 13, .color = CUI_COLOR_WARNING);
+                }
             } else {
-                cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                cui_row(ui, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
                     cui_kbd(ui, "Enter");
-                    cui_text(ui, "add", .color = CUI_COLOR_TEXT_MUTED);
+                    cui_text(ui, "add", .size = 12, .color = CUI_COLOR_TEXT_MUTED);
                     cui_kbd(ui, "Esc");
-                    cui_text(ui, "close", .color = CUI_COLOR_TEXT_MUTED);
+                    cui_text(ui, "close", .size = 12, .color = CUI_COLOR_TEXT_MUTED);
                     cui_kbd(ui, "⌘V");
-                    cui_text(ui, "paste a link", .color = CUI_COLOR_TEXT_MUTED);
+                    cui_text(ui, "paste a link", .size = 12, .color = CUI_COLOR_TEXT_MUTED);
                 }
             }
             if (typed & CUI_SUBMITTED) {
@@ -126,7 +133,7 @@ void ui_add_dialog(cui_ctx *ui, app_ui *s) {
             }
         }
         cui_dialog_footer(ui) {
-            if (cui_button(ui, "Cancel")) {
+            if (cui_button(ui, "Cancel", .variant = CUI_BUTTON_GHOST)) {
                 s->add.open = false;
             }
             if (cui_button(ui, "Add to queue", .variant = CUI_BUTTON_PRIMARY,

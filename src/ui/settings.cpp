@@ -6,6 +6,9 @@
 
 #include "ui.h"
 #include "cui_cpp.h"
+#include "tokens.h"
+
+namespace tok = ui_tokens;
 
 /**
  * \brief Draw the settings dialog while s->settings.open is true.
@@ -19,9 +22,9 @@ void ui_settings_dialog(cui_ctx *ui, app_ui *s) {
 
     cui_dialog(ui, "Settings", &s->settings.open,
                .description = "Where files go, how many run at once, and the per-job speed limit.",
-               .width = 460) {
-        cui_column(ui, .width = CUI_FILL, .gap = 14) {
-            cui_column(ui, .width = CUI_FILL, .gap = 6) {
+               .width = 480) {
+        cui_column(ui, .width = CUI_FILL, .gap = tok::space_4) {
+            cui_column(ui, .width = CUI_FILL, .gap = tok::space_2) {
                 cui_text(ui, "Appearance", .size = 12, .color = CUI_COLOR_TEXT_MUTED);
                 int mode = s->settings.editing.theme;
                 if (cui_theme_switcher(ui, &mode, true)) {
@@ -46,7 +49,8 @@ void ui_settings_dialog(cui_ctx *ui, app_ui *s) {
         }
 
         cui_dialog_footer(ui) {
-            if (cui_button(ui, "Cancel")) s->settings.open = false;
+            if (cui_button(ui, "Cancel", .variant = CUI_BUTTON_GHOST))
+                s->settings.open = false;
             if (cui_button(ui, "Save", .variant = CUI_BUTTON_PRIMARY)) {
                 s->settings.want_save = true;
                 s->settings.open = false;

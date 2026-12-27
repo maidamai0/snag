@@ -103,6 +103,19 @@ typedef struct {
  */
 bool ui_filter_matches(int filter, job_state state);
 
+/**
+ * \brief True when a job passes the active sidebar filter and search text.
+ */
+bool ui_job_visible(const app_ui *s, const job *j);
+
+/**
+ * \brief True when the detail pane should be drawn for the current selection.
+ *
+ * The pane hides when the library is empty, the selection is invalid, or the
+ * selected job is filtered out of the list.
+ */
+bool ui_detail_visible(const app_ui *s);
+
 
 /**
  * \brief Draw the sidebar: Library filters with live counts, Settings.

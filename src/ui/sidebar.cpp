@@ -7,6 +7,9 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "job_presentation.h"
+#include "tokens.h"
+
+namespace tok = ui_tokens;
 
 /**
  * \brief True when a job state passes a sidebar filter.
@@ -45,9 +48,9 @@ typedef struct { bool hovered, selected; } nav_bg;
 static void paint_nav_bg(cui_ctx *ui, cui_rect r, void *user) {
     nav_bg *b = static_cast<nav_bg *>(user);
     if (b->selected)
-        cui_draw_rect(ui, r, CUI_CORNERS(8), cui_token_color(ui, CUI_TOKEN_ACTIVE));
+        cui_draw_rect(ui, r, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_ACTIVE));
     else if (b->hovered)
-        cui_draw_rect(ui, r, CUI_CORNERS(8), cui_token_color(ui, CUI_TOKEN_HOVER));
+        cui_draw_rect(ui, r, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_HOVER));
 }
 
 /**
@@ -68,14 +71,15 @@ static bool nav_item(cui_ctx *ui, const char *label, const char *icon,
                                            paint_nav_bg, &bg, sizeof bg);
         *hover = res.hovered;
         clicked = res.clicked;
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(34), .pad_x = 10, .gap = 10,
-                .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(tok::nav_row_height),
+                .pad_x = tok::space_3, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
             cui_icon(ui, icon, 16, icon_color);
             cui_text(ui, label,
                      .color = selected ? CUI_COLOR_FOREGROUND : CUI_COLOR_TEXT_SECONDARY, .nowrap = true, .width = CUI_FILL);
             if (badge)
                 cui_text(ui, badge,
-                         .color = selected ? CUI_COLOR_TEXT_SECONDARY : CUI_COLOR_TEXT_MUTED, .nowrap = true, .tabular = true);
+                         .color = selected ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_MUTED,
+                         .nowrap = true, .tabular = true);
         }
     }
     cui_pop_id(ui);
@@ -93,14 +97,18 @@ void ui_sidebar(cui_ctx *ui, app_ui *s) {
     char counts[DL_FILTER_COUNT][16];
     for (int f = 0; f < DL_FILTER_COUNT; f++) filter_count(s, f, counts[f], sizeof counts[f]);
 
-    cui_column(ui, .width = CUI_PX(224), .height = CUI_FILL, .min_width = 224,
-               .pad = 10, .gap = 2,
+    cui_column(ui, .width = CUI_PX(tok::sidebar_width), .height = CUI_FILL,
+               .min_width = tok::sidebar_width,
+               .pad = tok::space_3, .gap = tok::space_1,
                .bg = CUI_COLOR_SURFACE_MUTED,
-               .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1, .radius = 12, .elevation = CUI_ELEVATION_RAISED) {
+               .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
+               .radius = tok::radius_lg,
+               .elevation = CUI_ELEVATION_RAISED) {
         cui_nav_section(ui, "Library");
         for (int f = 0; f < DL_FILTER_COUNT; f++) {
+            cui_color icon_color = s->tab == f ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_MUTED;
             if (nav_item(ui, ui_filter_label(f), ui_filter_icon(f), counts[f],
-                         ui_filter_color(f), s->tab == f))
+                         icon_color, s->tab == f))
                 s->tab = f;
         }
 
@@ -110,7 +118,7 @@ void ui_sidebar(cui_ctx *ui, app_ui *s) {
             char badge[16];
             snprintf(badge, sizeof badge, "%d", s->setup.tools.missing);
             if (nav_item(ui, "Setup", CUI_ICON_CIRCLE_ALERT, badge,
-                         CUI_COLOR_WARNING, false))
+                         CUI_COLOR_TEXT_MUTED, false))
                 s->setup.want_open = true;
         }
         if (nav_item(ui, "Settings", CUI_ICON_SETTINGS, NULL,

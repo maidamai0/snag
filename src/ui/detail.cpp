@@ -8,12 +8,15 @@
 
 #include "ui.h"
 #include "cui_cpp.h"
+#include "tokens.h"
+
+namespace tok = ui_tokens;
 
 /* CUI sizes a wrapping text node by its longest word, so a long URL or path
    would widen its row past the fixed 356 pt pane. Fixed widths inside the
    pane make it wrap between characters instead. */
-#define FACT_VALUE_W 190
-#define LOG_TEXT_W 274
+#define FACT_VALUE_W 224
+#define LOG_TEXT_W 300
 
 /**
  * \brief Texture cache for the selected job's thumbnail (one entry).
@@ -52,7 +55,7 @@ static void paint_thumb(cui_ctx *ui, cui_rect r, void *user) {
         uv.y = (1 - h) * 0.5f;
         uv.h = h;
     }
-    cui_draw_image(ui, thumb.tex, r, uv, CUI_CORNERS(14),
+    cui_draw_image(ui, thumb.tex, r, uv, CUI_CORNERS(tok::radius_md),
                    cui_color{ 255, 255, 255, 255 });
 }
 
@@ -76,14 +79,31 @@ static bool thumb_sync(cui_ctx *ui, const char *path) {
     return thumb.tex != 0;
 }
 
+/**
+ * \brief Thumbnail preview or its quiet placeholder.
+ */
+static void detail_thumbnail(cui_ctx *ui, const job *j) {
+    if (thumb_sync(ui, j->thumb_path))
+        cui_canvas(ui, "thumb", CUI_FILL, CUI_PX(148), paint_thumb, NULL, 0);
+    else
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(148),
+                .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER,
+                .bg = CUI_COLOR_SURFACE_MUTED,
+                .radius = tok::radius_md) {
+            cui_text(ui, "thumbnail · 16:9 preview", .size = 12,
+                     .color = CUI_COLOR_TEXT_MUTED);
+        }
+}
 
 /**
  * \brief One label/value row in the facts list.
  */
 static void kv(cui_ctx *ui, const char *key, const char *value) {
-    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_START) {
-        cui_text(ui, key, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true, .width = CUI_PX(96));
-        cui_text(ui, value, .color = CUI_COLOR_TEXT_SECONDARY, .width = CUI_PX(FACT_VALUE_W));
+    cui_row(ui, .width = CUI_FILL, .gap = tok::space_3, .align = CUI_ALIGN_START) {
+        cui_text(ui, key, .size = 13, .color = CUI_COLOR_TEXT_MUTED,
+                 .nowrap = true, .width = CUI_PX(88));
+        cui_text(ui, value, .size = 13, .color = CUI_COLOR_TEXT_SECONDARY,
+                 .width = CUI_PX(FACT_VALUE_W));
     }
 }
 
@@ -91,11 +111,10 @@ static void kv(cui_ctx *ui, const char *key, const char *value) {
  * \brief Title and state line at the top of the detail body.
  */
 static void detail_header(cui_ctx *ui, const job *j) {
-    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+    cui_column(ui, .width = CUI_FILL, .gap = tok::space_1) {
         cui_text(ui, j->title, .font = CUI_FONT_MEDIUM, .size = 15);
-        char sub[96];
-        snprintf(sub, sizeof sub, "Selected row · %s", job_state_label(j->state));
-        cui_text(ui, sub, .color = CUI_COLOR_TEXT_MUTED);
+        cui_text(ui, job_state_label(j->state), .size = 13,
+                 .color = CUI_COLOR_TEXT_SECONDARY);
     }
 }
 
@@ -103,7 +122,7 @@ static void detail_header(cui_ctx *ui, const job *j) {
  * \brief Source, format, output path and backend facts.
  */
 static void detail_facts(cui_ctx *ui, const job *j) {
-    cui_column(ui, .width = CUI_FILL, .gap = 8) {
+    cui_column(ui, .width = CUI_FILL, .gap = tok::space_2) {
         char fmt[128];
         const char *label = j->format_label[0] ? j->format_label
                            : jobs_formats(NULL)[j->format].label;
@@ -117,24 +136,30 @@ static void detail_facts(cui_ctx *ui, const job *j) {
 }
 
 /**
- * \brief State-dependent primary action plus Open folder and Cancel.
+ * \brief State-dependent main action, Open folder and the quiet remove action.
  */
 static void detail_actions(cui_ctx *ui, app_ui *s, const job *j) {
-    cui_row(ui, .gap = 8) {
+    cui_row(ui, .gap = tok::space_2) {
         bool running = j->state == JOB_DOWNLOADING || j->state == JOB_MERGING;
         if (running) {
-            if (cui_button(ui, "Pause", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->wants.pause = s->selected;
+            if (cui_button(ui, "Pause", .size = CUI_SIZE_SM)) s->wants.pause = s->selected;
         } else if (j->state == JOB_PAUSED) {
-            if (cui_button(ui, "Resume", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->wants.resume = s->selected;
+            if (cui_button(ui, "Resume", .size = CUI_SIZE_SM)) s->wants.resume = s->selected;
         } else if (j->state == JOB_FAILED) {
-            if (cui_button(ui, "Retry", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->wants.retry = s->selected;
+            if (cui_button(ui, "Retry", .size = CUI_SIZE_SM)) s->wants.retry = s->selected;
         }
-        if (cui_button(ui, "Open folder", .size = CUI_SIZE_SM)) s->wants.reveal = s->selected;
-        if (cui_button(ui, "Cancel", .variant = CUI_BUTTON_DANGER, .size = CUI_SIZE_SM,
-                       .disabled = j->state == JOB_DONE || j->state == JOB_FAILED))
+        if (j->state == JOB_DONE) {
+            if (cui_button(ui, "Open folder", .size = CUI_SIZE_SM))
+                s->wants.reveal = s->selected;
+        } else if (j->state != JOB_QUEUED) {
+            if (cui_button(ui, "Open folder", .variant = CUI_BUTTON_GHOST,
+                           .size = CUI_SIZE_SM))
+                s->wants.reveal = s->selected;
+        }
+        const char *remove = j->state == JOB_QUEUED ? "Remove from queue"
+                           : j->state == JOB_DONE ? "Remove from list" : "Cancel";
+        if (cui_button(ui, remove, .variant = CUI_BUTTON_GHOST,
+                       .size = CUI_SIZE_SM, .color = CUI_COLOR_DANGER))
             s->wants.cancel = s->selected;
     }
 }
@@ -144,9 +169,11 @@ static void detail_actions(cui_ctx *ui, app_ui *s, const job *j) {
  */
 static void detail_error(cui_ctx *ui, const job *j) {
     if (j->state != JOB_FAILED || !j->error[0]) return;
-    cui_column(ui, .width = CUI_FILL, .pad = 10,
-               .bg = CUI_COLOR_BACKGROUND, .border = 1, .radius = 10) {
-        cui_text(ui, j->error, .color = CUI_COLOR_DANGER, .width = CUI_PX(LOG_TEXT_W));
+    cui_column(ui, .width = CUI_FILL, .pad = tok::space_3,
+               .bg = CUI_COLOR_SURFACE_MUTED,
+               .radius = tok::radius_md) {
+        cui_text(ui, j->error, .size = 13, .color = CUI_COLOR_DANGER,
+                 .width = CUI_PX(LOG_TEXT_W));
     }
 }
 
@@ -154,17 +181,19 @@ static void detail_error(cui_ctx *ui, const job *j) {
  * \brief The last ring-buffered log lines under the Output heading.
  */
 static void detail_output(cui_ctx *ui, const job *j) {
-    cui_column(ui, .width = CUI_FILL, .gap = 8) {
-        cui_text(ui, "Output", .color = CUI_COLOR_TEXT_MUTED);
-        cui_column(ui, .width = CUI_FILL, .pad = 10, .gap = 2,
-                   .bg = CUI_COLOR_BACKGROUND, .border = 1, .radius = 10) {
+    cui_column(ui, .width = CUI_FILL, .gap = tok::space_2) {
+        cui_text(ui, "Output", .font = CUI_FONT_MEDIUM, .size = 12,
+                 .color = CUI_COLOR_TEXT_MUTED);
+        cui_column(ui, .width = CUI_FILL, .pad = tok::space_3, .gap = 2,
+                   .bg = CUI_COLOR_SURFACE_MUTED,
+                   .radius = tok::radius_md) {
             if (j->log_count == 0)
-                cui_text(ui, "waiting for output…", .font = CUI_FONT_MONO,
+                cui_text(ui, "waiting for output…", .font = CUI_FONT_MONO, .size = 12,
                          .color = CUI_COLOR_TEXT_MUTED, .width = CUI_PX(LOG_TEXT_W));
             for (int i = 0; i < j->log_count; i++)
-                cui_text(ui, j->log[i], .font = CUI_FONT_MONO,
-                         .color = CUI_COLOR_TEXT_MUTED, .width = CUI_PX(LOG_TEXT_W),
-                         .line_height = 1.35f);
+                cui_text(ui, j->log[i], .font = CUI_FONT_MONO, .size = 12,
+                         .color = CUI_COLOR_TEXT_SECONDARY,
+                         .width = CUI_PX(LOG_TEXT_W), .line_height = 1.45f);
         }
     }
 }
@@ -173,7 +202,8 @@ static void detail_output(cui_ctx *ui, const job *j) {
  * \brief Everything the pane shows when a job is selected.
  */
 static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
-    cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 14) {
+    cui_column(ui, .width = CUI_FILL, .pad = tok::space_4, .gap = tok::space_4) {
+        detail_thumbnail(ui, j);
         detail_header(ui, j);
         detail_facts(ui, j);
         detail_actions(ui, s, j);
@@ -183,39 +213,15 @@ static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
     }
 }
 
-
 /**
  * \brief The detail pane: thumbnail on top, facts and actions below.
  */
 void ui_detail(cui_ctx *ui, app_ui *s) {
-    /* clip: a scroll box draws its border after its children, so scrolled
-       content never paints over the panel edge or its rounded corners */
-    cui_column(ui, .width = CUI_PX(356), .height = CUI_FILL, .min_width = 356,
-               .min_height = 420,
-               .pad = 0, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 14, .elevation = CUI_ELEVATION_RAISED, .scroll_y = true, .clip = true) {
-        if (s->jobs->count == 0) {
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 24,
-                       .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
-                cui_empty_state(ui, "No downloads yet", .icon = CUI_ICON_DOWNLOAD,
-                                .description = "Paste a link above and press Enter.");
-            }
-        } else if (s->selected < 0 || s->selected >= s->jobs->count) {
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 24,
-                       .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
-                cui_empty_state(ui, "Nothing selected", .icon = CUI_ICON_LIST,
-                                .description = "Pick a row to see its details.");
-            }
-        } else cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 14) {
-            const job *j = &s->jobs->items[s->selected];
-            if (thumb_sync(ui, j->thumb_path))
-                cui_canvas(ui, "thumb", CUI_FILL, CUI_PX(148), paint_thumb, NULL, 0);
-            else
-                cui_box(ui, .width = CUI_FILL, .height = CUI_PX(148),
-                        .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER,
-                        .bg = CUI_COLOR_SURFACE_RAISED, .border = 1, .radius = 14) {
-                    cui_text(ui, "thumbnail · 16:9 preview", .color = CUI_COLOR_TEXT_MUTED);
-                }
-            detail_body(ui, s, j);
-        }
+    if (s->selected < 0 || s->selected >= s->jobs->count) return;
+    /* clip keeps scrolled content inside the shared panel's rounded corner */
+    cui_column(ui, .width = CUI_PX(tok::detail_width), .height = CUI_FILL,
+               .min_width = tok::detail_width, .min_height = 420,
+               .pad = 0, .bg = CUI_COLOR_SURFACE, .scroll_y = true, .clip = true) {
+        detail_body(ui, s, &s->jobs->items[s->selected]);
     }
 }

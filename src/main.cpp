@@ -12,10 +12,10 @@
 
 #include "deps.h"
 #include "jobs.h"
-#include "platform/mac_theme.h"
 #include "platform/platform.h"
 #include "ui/ui.h"
 #include "ui/cui_cpp.h"
+#include "ui/tokens.h"
 
 /**
  * \brief Turn "~/x" into "$HOME/x" in buf and return the resulting path.
@@ -83,13 +83,21 @@ static bool thumb_pending(const job_list *view) {
  * \brief Draw one frame: sidebar, queue and detail. Toasts on completion.
  */
 static void draw_frame(cui_ctx *ui, app_ui *s) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 8, .gap = 12,
-            .bg = CUI_COLOR_BACKGROUND) {
+    namespace tok = ui_tokens;
+    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = tok::space_4,
+            .gap = tok::space_4, .bg = CUI_COLOR_BACKGROUND) {
         ui_sidebar(ui, s);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 12,
-                .align = CUI_ALIGN_STRETCH) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0,
+                .align = CUI_ALIGN_STRETCH, .bg = CUI_COLOR_SURFACE,
+                .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
+                .radius = tok::radius_lg,
+                .elevation = CUI_ELEVATION_RAISED, .clip = true) {
             ui_queue(ui, s);
-            ui_detail(ui, s);
+            if (ui_detail_visible(s)) {
+                cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL,
+                        .bg = CUI_COLOR_BORDER_SUBTLE);
+                ui_detail(ui, s);
+            }
         }
     }
 
@@ -122,31 +130,6 @@ static void handle_shortcuts(cui_ctx *ui, app_ui *s) {
     }
     if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_P)) s->wants.pause_all = true;
 }
-
-/**
- * \brief Apply the saved theme, the canvas color and the native window chrome.
- *
- * Also narrows the raised shadow to fit the 8 px canvas padding.
- */
-static void apply_theme(cui_ctx *ui, app_ui *s, const dl_settings *settings) {
-    if (s->theme_mode != settings->theme) {
-        s->theme_mode = settings->theme;
-        if (s->theme_mode == 2) {
-            cui_app_follow_system_theme(NULL, true);
-        } else {
-            cui_app_follow_system_theme(NULL, false);
-            cui_set_theme(ui, s->theme_mode == 0 ? CUI_THEME_LIGHT : CUI_THEME_DARK);
-        }
-    }
-    /* Canvas takes the native window/title bar color so both read as one surface. */
-    bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
-    cui_theme *t = cui_theme_get(ui);
-    t->colors[CUI_TOKEN_BACKGROUND] = mac_theme_window_bg(dark);
-    t->shadow_raised[0] = cui_shadow{ 2, 8, 0, dark ? 0.30f : 0.10f };
-    t->shadow_raised[1] = cui_shadow{ 1, 3, 0, dark ? 0.18f : 0.04f };
-    mac_theme_sync(ui, s->theme_mode);
-}
-
 
 /**
  * \brief FNV-1a hash for a short hostname slice.
@@ -321,7 +304,7 @@ static void frame(cui_ctx *ui, void *user) {
     jobs_snapshot(view);
     jobs_get_settings(&settings);
     snprintf(s->settings.out_dir, sizeof s->settings.out_dir, "%s", settings.out_dir);
-    apply_theme(ui, s, &settings);
+    ui_apply_theme(ui, &s->theme_mode, settings.theme);
 
     if (s->settings.want_open) {
         s->settings.want_open = false;
@@ -377,9 +360,9 @@ int main(int argc, char **argv) {
     desc.title = "Snag";
     desc.width = 1440;
     desc.height = 820;
-    /* 8 pad + 224 sidebar + 12 gap + 700 list + 12 gap + 356 detail + 8 pad */
-    desc.min_width = 1320;
-    desc.min_height = 444;
+    /* 16 pad + 224 sidebar + 16 gap + 700 list + 1 divider + 356 detail + 16 pad */
+    desc.min_width = 1328;
+    desc.min_height = 452;
     desc.theme = CUI_THEME_DARK;
     desc.accent = CUI_ACCENT_BLUE;
     desc.app_id = "io.github.maidamai0.Snag";

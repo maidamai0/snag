@@ -7,45 +7,45 @@
 #include "deps.h"
 #include "ui.h"
 #include "cui_cpp.h"
+#include "tokens.h"
+#include "widgets.h"
+
+namespace tok = ui_tokens;
 
 /**
- * \brief Draw one tool card: name, purpose, status and install command.
+ * \brief Draw one tool row: name, purpose, status and install command.
  *
  * Found tools show their executable path; missing tools show the
  * platform-specific install command with a copy button.
  */
-static void tool_card(cui_ctx *ui, const dl_tool *t) {
+static void tool_row(cui_ctx *ui, const dl_tool *t) {
     bool missing = t->path[0] == '\0';
-    cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 7,
-               .bg = CUI_COLOR_SURFACE, .border_color = CUI_COLOR_BORDER_SUBTLE,
-               .border = 1, .radius = 10) {
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            cui_text(ui, t->name, .font = CUI_FONT_MEDIUM, .size = 13);
+    cui_column(ui, .width = CUI_FILL, .pad_x = tok::space_4, .pad_y = tok::space_3,
+               .gap = tok::space_2) {
+        cui_row(ui, .width = CUI_FILL, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
+            cui_text(ui, t->name, .font = CUI_FONT_MEDIUM, .size = 14);
             cui_text(ui, t->purpose, .size = 12, .color = CUI_COLOR_TEXT_MUTED,
                      .nowrap = true, .width = CUI_FILL);
-            if (missing) {
-                cui_badge(ui, "Missing", .tone = CUI_TONE_WARNING,
-                          .icon = CUI_ICON_CIRCLE_ALERT, .size = CUI_SIZE_SM);
-            } else {
-                cui_badge(ui, "Found", .tone = CUI_TONE_SUCCESS,
-                          .icon = CUI_ICON_CHECK, .size = CUI_SIZE_SM);
-            }
+            ui_status_pill(ui, missing ? "Missing" : "Found",
+                           missing ? CUI_COLOR_WARNING : CUI_COLOR_SUCCESS);
         }
         if (missing) {
             const char *cmd = deps_install_command(t->name);
             char copy_id[64];
             snprintf(copy_id, sizeof copy_id, "setup-copy-%s", t->name);
-            cui_row(ui, .width = CUI_FILL, .pad = 8, .gap = 8, .align = CUI_ALIGN_CENTER,
-                    .bg = CUI_COLOR_BACKGROUND, .border_color = CUI_COLOR_BORDER_SUBTLE,
-                    .border = 1, .radius = 8) {
+            cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_3, .pad_y = tok::space_2,
+                    .gap = tok::space_2, .align = CUI_ALIGN_CENTER,
+                    .bg = CUI_COLOR_SURFACE,
+                    .radius = tok::radius_md) {
                 cui_text(ui, "$", .font = CUI_FONT_MONO, .size = 12,
                          .color = CUI_COLOR_TEXT_MUTED);
                 cui_text(ui, cmd, .font = CUI_FONT_MONO, .size = 12,
+                         .color = CUI_COLOR_TEXT_SECONDARY,
                          .nowrap = true, .width = CUI_FILL);
                 cui_copy_button(ui, copy_id, cmd);
             }
         } else {
-            cui_text(ui, t->path, .font = CUI_FONT_MONO, .size = 11,
+            cui_text(ui, t->path, .font = CUI_FONT_MONO, .size = 12,
                      .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
         }
     }
@@ -93,18 +93,24 @@ void ui_setup_dialog(cui_ctx *ui, app_ui *s) {
 
     cui_dialog(ui, "Install missing tools", &s->setup.open,
                .description = desc, .width = 560, .persistent = true) {
-        cui_column(ui, .width = CUI_FILL, .gap = 10) {
-            for (int i = 0; i < s->setup.tools.count; i++)
-                tool_card(ui, &s->setup.tools.items[i]);
-            cui_box(ui, .width = CUI_FILL, .pad = 10,
-                    .bg = CUI_COLOR_SURFACE_MUTED, .border_color = CUI_COLOR_BORDER_SUBTLE,
-                    .border = 1, .radius = 10) {
+        cui_column(ui, .width = CUI_FILL, .gap = tok::space_4) {
+            cui_column(ui, .width = CUI_FILL, .bg = CUI_COLOR_SURFACE_MUTED,
+                       .radius = tok::radius_lg, .clip = true) {
+                for (int i = 0; i < s->setup.tools.count; i++) {
+                    if (i > 0) cui_separator(ui);
+                    tool_row(ui, &s->setup.tools.items[i]);
+                }
+            }
+            cui_box(ui, .width = CUI_FILL, .pad = tok::space_3,
+                    .bg = CUI_COLOR_SURFACE_MUTED,
+                    .radius = tok::radius_md) {
                 cui_text(ui, "After installing, click Check again. Snag searches your shell and package manager paths.",
                          .size = 12, .color = CUI_COLOR_TEXT_SECONDARY);
             }
         }
         cui_dialog_footer(ui) {
-            if (cui_button(ui, "Later")) s->setup.open = false;
+            if (cui_button(ui, "Later", .variant = CUI_BUTTON_GHOST))
+                s->setup.open = false;
             if (cui_button(ui, "Copy commands", .icon = CUI_ICON_COPY))
                 copy_all_commands(ui, &s->setup.tools);
             if (cui_button(ui, "Check again", .variant = CUI_BUTTON_PRIMARY,

@@ -35,8 +35,3 @@ const char *ui_filter_label(int filter);
  * \brief Sidebar glyph for a DL_FILTER_* value.
  */
 const char *ui_filter_icon(int filter);
-
-/**
- * \brief Sidebar icon color for a DL_FILTER_* value.
- */
-cui_color ui_filter_color(int filter);

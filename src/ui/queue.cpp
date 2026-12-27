@@ -10,6 +10,10 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "job_presentation.h"
+#include "tokens.h"
+#include "widgets.h"
+
+namespace tok = ui_tokens;
 
 /**
  * \brief Case-insensitive substring test.
@@ -53,15 +57,6 @@ static void fmt_speed(char *buf, size_t cap, double bytes_per_s) {
 typedef struct gauge_data {
     cui_color color;   /**< arc and needle color, chosen from the total rate */
 } gauge_data;
-
-/**
- * \brief Color the speed gauge: green for idle or low, amber mid, red high.
- */
-static cui_color speed_gauge_color(double bytes_per_s) {
-    if (bytes_per_s >= 50e6) return CUI_COLOR_DANGER;
-    if (bytes_per_s >= 10e6) return CUI_COLOR_WARNING;
-    return CUI_COLOR_SUCCESS;
-}
 
 /**
  * \brief Paint a 240-degree speedometer arc with a needle.
@@ -117,10 +112,11 @@ static void progress_cell(cui_ctx *ui, const job *j) {
     bool moving = j->state == JOB_MERGING ||
                   (j->state == JOB_DOWNLOADING && j->size_bytes <= 0);
 
-    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+    cui_column(ui, .width = CUI_FILL, .gap = tok::space_1) {
         cui_progress(ui, j->progress,
                      .indeterminate = moving, .tone = ui_job_tone(j->state), .height = 5);
-        cui_text(ui, line, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
+        cui_text(ui, line, .size = 12, .color = CUI_COLOR_TEXT_MUTED,
+                 .nowrap = true, .tabular = true);
     }
 }
 
@@ -128,16 +124,25 @@ static void progress_cell(cui_ctx *ui, const job *j) {
  * \brief Status badge for one job.
  */
 static void status_cell(cui_ctx *ui, const job *j) {
-    cui_badge(ui, job_state_label(j->state), .tone = ui_job_tone(j->state), .dot = true);
+    ui_status_pill(ui, job_state_label(j->state), ui_job_color(j->state));
 }
 
 
 /**
  * \brief Whether a job passes the sidebar filter and the search field.
  */
-static bool row_visible(const app_ui *s, const job *j) {
+bool ui_job_visible(const app_ui *s, const job *j) {
     if (!ui_filter_matches(s->tab, j->state)) return false;
     return contains_ci(j->title, s->search) || contains_ci(j->url, s->search);
+}
+
+/**
+ * \brief True when the detail pane has a visible selected job to show.
+ */
+bool ui_detail_visible(const app_ui *s) {
+    if (s->jobs->count == 0 || s->selected < 0 || s->selected >= s->jobs->count)
+        return false;
+    return ui_job_visible(s, &s->jobs->items[s->selected]);
 }
 
 /**
@@ -228,9 +233,9 @@ static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
 
 
 /**
- * \brief Row background data: selected fill, hover fill, or a hairline.
+ * \brief Row background data: selected fill or hover fill.
  */
-typedef struct { bool hovered, selected, last; } row_bg;
+typedef struct { bool hovered, selected; } row_bg;
 
 /**
  * \brief Paint the row background; inset so stacked rows keep air between them.
@@ -239,12 +244,9 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     row_bg *b = static_cast<row_bg *>(user);
     cui_rect fill = { r.x, r.y + 4, r.w, r.h - 8 };
     if (b->selected)
-        cui_draw_rect(ui, fill, CUI_CORNERS(8), cui_token_color(ui, CUI_TOKEN_ACTIVE));
+        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_ACTIVE));
     else if (b->hovered)
-        cui_draw_rect(ui, fill, CUI_CORNERS(8), cui_token_color(ui, CUI_TOKEN_HOVER));
-    else if (!b->last)
-        cui_draw_rect(ui, cui_rect{ r.x + 10, r.y + r.h - 1, r.w - 20, 1 },
-                      CUI_CORNERS(0), cui_token_color(ui, CUI_TOKEN_BORDER_SUBTLE));
+        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_HOVER));
 }
 
 /**
@@ -284,18 +286,18 @@ static void row_metrics(cui_ctx *ui, const job *j) {
 /**
  * \brief One row of the list: icon, name, progress, size, speed, status, actions.
  */
-static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) {
+static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index) {
     cui_push_id_int(ui, j->id);
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
         bool *hover = static_cast<bool *>(cui_state(ui, cui_make_id(ui, "row-bg"), sizeof(bool)));
-        row_bg bg = { *hover, s->selected == index, last };
+        row_bg bg = { *hover, s->selected == index };
         cui_canvas_result res = cui_canvas(ui, "row-bg", CUI_FILL, CUI_FILL,
                                            paint_row, &bg, sizeof bg);
         *hover = res.hovered;
         if (res.clicked) s->selected = index;
 
-        cui_row(ui, .width = CUI_FILL, .pad_x = 8, .pad_y = 8, .gap = 10,
-                .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_3, .pad_y = tok::space_2,
+                .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
             row_identity(ui, j);
             row_metrics(ui, j);
             cui_box(ui, .width = CUI_PX(72)) { row_actions(ui, s, j, index); }
@@ -309,19 +311,22 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) 
  * \brief Queue header: total speed, search, bulk actions and Add download.
  */
 static void queue_header(cui_ctx *ui, app_ui *s) {
-    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 12, .gap = 10,
-            .align = CUI_ALIGN_CENTER) {
+    cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_4, .pad_y = tok::space_3,
+            .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
         double speed = total_speed(s);
-        gauge_data gd = { speed_gauge_color(speed) };
-        cui_row(ui, .gap = 7, .align = CUI_ALIGN_CENTER) {
-            cui_canvas(ui, "total-speed-gauge", CUI_PX(17), CUI_PX(17),
+        gauge_data gd = { CUI_COLOR_ACCENT };
+        char speed_text[32];
+        snprintf(speed_text, sizeof speed_text, "%.1f MB/s", speed / 1e6);
+        cui_row(ui, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
+            cui_canvas(ui, "total-speed-gauge", CUI_PX(16), CUI_PX(16),
                        paint_gauge, &gd, sizeof gd);
-            cui_textf(ui, "%.1f MB/s", speed / 1e6);
+            cui_text(ui, speed_text, .size = 13, .color = CUI_COLOR_TEXT_SECONDARY,
+                     .nowrap = true, .tabular = true);
         }
         cui_spacer(ui);
         cui_search(ui, "queue-search", s->search, sizeof s->search,
                    .placeholder = "Search downloads…",
-                   .size = CUI_SIZE_SM, .width = CUI_PX(190));
+                   .size = CUI_SIZE_SM, .width = CUI_PX(200));
         if (cui_button(ui, "Pause all", .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM))
             s->wants.pause_all = true;
         if (cui_button(ui, "Clear finished", .variant = CUI_BUTTON_GHOST,
@@ -338,17 +343,13 @@ static void queue_header(cui_ctx *ui, app_ui *s) {
  * \brief Scrollable filtered job list.
  */
 static void queue_list(cui_ctx *ui, app_ui *s) {
-    int last = -1;
-    for (int i = 0; i < s->jobs->count; i++)
-        if (row_visible(s, &s->jobs->items[i])) last = i;
-
     cui_scroll(ui, .id = "queue-list", .width = CUI_FILL, .height = CUI_FILL,
                .gap = 0, .fade_edges = true) {
-        cui_column(ui, .width = CUI_FILL, .pad_x = 8, .gap = 0) {
+        cui_column(ui, .width = CUI_FILL, .pad_x = tok::space_2, .gap = 0) {
             for (int i = 0; i < s->jobs->count; i++) {
                 const job *j = &s->jobs->items[i];
-                if (!row_visible(s, j)) continue;
-                job_row(ui, s, j, i, i == last);
+                if (!ui_job_visible(s, j)) continue;
+                job_row(ui, s, j, i);
             }
         }
     }
@@ -358,10 +359,9 @@ static void queue_list(cui_ctx *ui, app_ui *s) {
  * \brief The queue panel: header controls and the job list.
  */
 void ui_queue(cui_ctx *ui, app_ui *s) {
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .min_width = 700,
-               .min_height = 420,
-               .pad = 0, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 14,
-               .elevation = CUI_ELEVATION_RAISED, .clip = true) {
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL,
+               .min_width = tok::queue_min_width, .min_height = 420,
+               .pad = 0, .clip = true) {
         queue_header(ui, s);
         cui_separator(ui);
         queue_list(ui, s);

@@ -71,6 +71,8 @@ add_executable(dlmanager
     src/ui/detail.cpp
     src/ui/settings.cpp
     src/ui/setup.cpp
+    src/ui/tokens.cpp
+    src/ui/widgets.cpp
     ${THEME_SOURCES}
 )
 target_include_directories(dlmanager PRIVATE src)

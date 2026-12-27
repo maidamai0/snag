@@ -2,585 +2,974 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Snag — Sidebar layout mockup</title>
+<title>Snag — UI refactor mockup</title>
 <style>
+  /* ============================================================
+     Snag UI refactor mockup
+     Mode: Calm
+     Foundation: shared UI language (4pt spacing, 3 text levels,
+     one primary action per screen, flat surfaces, no card soup).
+     ============================================================ */
   :root {
-    --bg: #141417;
-    --surface: #1c1c20;
-    --raised: #232328;
-    --muted-surface: #2a2a30;
-    --border: #33333a;
-    --border-subtle: #2a2a30;
-    --fg: #f2f2f4;
-    --fg2: #b9b9c0;
-    --fg3: #8b8b94;
-    --accent: #6ba3ff;
-    --accent-strong: #a4c7ff;
-    --accent-subtle: rgba(107,163,255,.22);
-    --green: #6fdca6;
-    --amber: #f0c26a;
-    --red: #f07a72;
-    --r-ctrl: 10px;
-    --r-panel: 14px;
-    --r-surface: 18px;
+    --bg: #FFFFFF;
+    --surface: #FFFFFF;
+    --subtle: #F5F5F7;
+    --elevated: #FFFFFF;
+    --hover: rgba(0,0,0,.04);
+    --active: rgba(0,0,0,.08);
+    --border: rgba(0,0,0,.08);
+    --border-strong: rgba(0,0,0,.16);
+    --text: #1D1D1F;
+    --text-2: #6E6E73;
+    --text-3: #8E8E93;
+    --accent: #007AFF;
+    --accent-subtle: rgba(0,122,255,.12);
+    --accent-on: #FFFFFF;
+    --success: #248A3D;
+    --warning: #B25000;
+    --danger: #D70015;
+    --scrim: rgba(0,0,0,.32);
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.06), 0 0 0 1px rgba(0,0,0,.04);
+    --shadow-raised: 0 2px 8px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.04);
+    --shadow-lg: 0 20px 48px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.06);
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px;
+    --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  body[data-theme="dark"] {
+    --bg: #161618;
+    --surface: #161618;
+    --subtle: #1E1E21;
+    --elevated: #26262A;
+    --hover: rgba(255,255,255,.06);
+    --active: rgba(255,255,255,.11);
+    --border: rgba(255,255,255,.09);
+    --border-strong: rgba(255,255,255,.18);
+    --text: #F5F5F7;
+    --text-2: #A1A1A6;
+    --text-3: #6E6E73;
+    --accent: #0A84FF;
+    --accent-subtle: rgba(10,132,255,.18);
+    --accent-on: #0B1526;
+    --success: #30D158;
+    --warning: #FF9F0A;
+    --danger: #FF453A;
+    --scrim: rgba(0,0,0,.55);
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.30);
+    --shadow-raised: 0 2px 8px rgba(0,0,0,.30), 0 1px 3px rgba(0,0,0,.18);
+    --shadow-lg: 0 20px 48px rgba(0,0,0,.50), 0 0 0 1px rgba(255,255,255,.10);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { min-height: 100%; }
+  html { background: var(--bg); }
   body {
-    background: radial-gradient(1200px 700px at 35% 20%, #1d1e25, #0b0b0d 75%);
-    color: var(--fg);
-    font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex; flex-direction: column; align-items: center; gap: 22px;
-    padding: 32px 24px;
-  }
-
-  /* Native macOS window frame: 30 px title bar above a 1440 x 820 content area. */
-  .window {
-    width: 1440px; height: 850px;
     background: var(--bg);
-    border-radius: 12px;
-    display: flex; flex-direction: column;
-    overflow: hidden;
-    position: relative;
-    flex: none;
-    box-shadow: 0 30px 80px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.08),
-                0 0 0 1px rgba(0,0,0,.85);
+    color: var(--text);
+    font: 14px/1.45 var(--font);
+    padding: var(--s8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s8);
   }
-  .mac-titlebar {
-    height: 30px; flex: none;
-    background: linear-gradient(#333338, #2c2c31);
-    border-bottom: 1px solid rgba(0,0,0,.65);
-    display: flex; align-items: center; justify-content: center;
-    position: relative;
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
+  .page-head h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; font-weight: 650; }
+  .page-head p { color: var(--text-2); margin-top: var(--s2); max-width: 72ch; }
+  .theme-toggle {
+    height: 36px; padding: 0 var(--s4); border-radius: var(--r-md);
+    border: 1px solid var(--border); background: var(--subtle); color: var(--text);
+    font: 500 13px/1 var(--font); cursor: pointer;
   }
-  .traffic { position: absolute; left: 13px; top: 0; bottom: 0; display: flex; align-items: center; gap: 8px; }
-  .traffic i {
-    display: block; width: 12px; height: 12px; border-radius: 50%;
-    box-shadow: inset 0 0 0 .5px rgba(0,0,0,.28);
+  .theme-toggle:hover { background: var(--hover); }
+
+  section { display: flex; flex-direction: column; gap: var(--s4); }
+  .section-title { display: flex; align-items: baseline; gap: var(--s3); }
+  .section-title h2 { font-size: 16px; line-height: 1.3; font-weight: 600; }
+  .section-title span { font-size: 12px; color: var(--text-3); }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s6); align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: var(--s4); }
+  .label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+  .muted { color: var(--text-3); }
+  .mono { font-family: var(--mono); }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* ---------- window frame ---------- */
+  .window {
+    width: 1440px; max-width: 100%; height: 820px;
+    background: var(--bg); color: var(--text); border-radius: 14px; overflow: hidden;
+    display: flex; flex-direction: column; position: relative;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
   }
-  .traffic .close { background: #ff5f57; }
-  .traffic .min { background: #febc2e; }
-  .traffic .zoom { background: #28c840; }
-  .mac-title {
-    font-size: 13px; font-weight: 600; color: #d9d9dd;
-    letter-spacing: .1px;
+  .window.compact { height: auto; min-height: 640px; }
+  .titlebar {
+    height: 30px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: var(--subtle); border-bottom: 1px solid var(--border);
+    font-size: 13px; font-weight: 600; color: var(--text-2); position: relative;
   }
-  .app-body { flex: 1; min-height: 0; display: flex; }
+  .traffic { position: absolute; left: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 8px; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .traffic .close { background: #FF5F57; } .traffic .min { background: #FEBC2E; } .traffic .zoom { background: #28C840; }
+  .app-body { flex: 1; min-height: 0; display: flex; gap: var(--s4); padding: var(--s4); }
 
   /* ---------- sidebar ---------- */
   .sidebar {
-    width: 224px; flex: none;
-    margin: 8px 0 8px 8px;
-    background: var(--raised);
-    border: 1px solid rgba(255,255,255,.05);
-    border-radius: 12px;
-    display: flex; flex-direction: column;
-    padding: 10px; gap: 2px;
+    width: 224px; flex: none; background: var(--subtle); border-radius: var(--r-lg);
+    border: 1px solid var(--border); box-shadow: var(--shadow-raised);
+    padding: var(--s3); display: flex; flex-direction: column; gap: 2px;
   }
-  .nav-section {
-    font-size: 11px; font-weight: 500; letter-spacing: .4px;
-    color: var(--fg3); padding: 10px 10px 6px;
-  }
+  .nav-section { font-size: 12px; font-weight: 500; color: var(--text-3); padding: var(--s3) var(--s3) var(--s2); }
   .nav-item {
-    height: 34px; padding: 0 10px;
-    border-radius: 8px;
-    display: flex; align-items: center; gap: 10px;
-    color: var(--fg2); font-size: 12.5px; cursor: pointer;
+    height: 36px; padding: 0 var(--s3); border-radius: var(--r-md);
+    display: flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: 14px;
   }
-  .nav-item:hover { background: rgba(255,255,255,.04); }
-  .nav-item.on { background: var(--accent-subtle); color: var(--accent-strong); }
-  .nav-item svg { width: 16px; height: 16px; flex: none; }
-  .nav-item .count {
-    margin-left: auto; font-size: 11px; color: var(--fg3);
-    font-variant-numeric: tabular-nums;
-  }
-  .nav-item.on .count { color: var(--accent-strong); }
+  .nav-item:hover { background: var(--hover); }
+  .nav-item.on { background: var(--accent-subtle); color: var(--accent); font-weight: 500; }
+  .nav-item .count { margin-left: auto; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .nav-item.on .count { color: var(--accent); }
   .nav-spacer { flex: 1; }
-  .sidebar hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 10px 2px; }
+  .sidebar hr { border: 0; border-top: 1px solid var(--border); margin: var(--s2) 0; }
 
-  /* ---------- main column ---------- */
-  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-
-  .btn {
-    height: 38px; padding: 0 16px;
-    border-radius: var(--r-ctrl);
-    border: 1px solid var(--border);
-    background: var(--raised); color: var(--fg);
-    font: 500 13px/1 Inter, system-ui, sans-serif;
-    display: flex; align-items: center; gap: 8px; cursor: pointer;
+  /* ---------- main split surface ---------- */
+  .main-panel {
+    flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 356px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-raised); overflow: hidden; min-height: 0;
   }
-  .btn.primary { background: var(--accent); border-color: transparent; color: #0b1526; }
-  .btn.ghost { background: transparent; }
-  .btn.sm { height: 30px; padding: 0 10px; font-size: 12px; }
-  .btn.danger { color: var(--red); border-color: rgba(240,122,114,.35); background: rgba(240,122,114,.08); }
-  .kbd {
-    font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-    background: var(--muted-surface); border: 1px solid var(--border);
-    border-radius: 5px; padding: 2px 5px; color: var(--fg2);
+  .main-panel.single { grid-template-columns: minmax(0, 1fr); }
+  .queue { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .toolbar {
+    display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4);
+    border-bottom: 1px solid var(--border); flex: none;
   }
-
-  /* ---------- main ---------- */
-  .main {
-    flex: 1; min-height: 0;
-    display: grid; grid-template-columns: minmax(0, 1fr) 356px;
-    gap: 12px;
-    padding: 8px;
-  }
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r-panel);
-    display: flex; flex-direction: column;
-    min-height: 0; overflow: hidden;
-    position: relative;
-    box-shadow: 0 2px 8px rgba(0,0,0,.3);
-  }
-  .panel-head {
-    display: flex; align-items: center; gap: 10px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--border-subtle);
-    flex: none;
-  }
-  .panel-head h2 { font-size: 12px; font-weight: 500; color: var(--fg2); letter-spacing: .2px; }
-  .panel-head .spacer { flex: 1; }
-  .panel-head .speed { font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .speed { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
   .search {
-    width: 190px; height: 30px;
-    background: var(--raised); border: 1px solid var(--border);
-    border-radius: var(--r-ctrl);
-    display: flex; align-items: center; gap: 8px;
-    padding: 0 10px; color: var(--fg3); font-size: 12px;
+    width: 200px; height: 32px; background: var(--subtle); border: 1px solid var(--border);
+    border-radius: var(--r-md); display: flex; align-items: center; gap: var(--s2);
+    padding: 0 var(--s3); color: var(--text-3); font-size: 13px;
   }
-
-  /* ---------- table ---------- */
-  .trow {
-    display: grid;
-    grid-template-columns: 24px minmax(0,1fr) 140px 68px 74px 104px 72px;
-    align-items: center;
-    gap: 10px;
-    height: 52px;
-    margin: 4px 8px;
-    padding: 0 8px;
-    border-radius: 8px;
-    cursor: pointer;
+  .btn {
+    height: 32px; padding: 0 var(--s3); border-radius: var(--r-md);
+    border: 1px solid var(--border); background: var(--subtle); color: var(--text);
+    font: 500 13px/1 var(--font); display: inline-flex; align-items: center; gap: var(--s2);
+    cursor: pointer; white-space: nowrap;
   }
-  .tbody { flex: 1; overflow: auto; }
-  .trow:hover { background: rgba(255,255,255,.04); }
-  .trow.sel { background: var(--accent-subtle); }
-  .trow .name { min-width: 0; }
-  .trow .name .t {
-    font-size: 13px; font-weight: 400; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis;
-  }
-  .trow .name .s {
-    font-size: 11px; color: var(--fg3); white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; margin-top: 2px;
-  }
-  .glyph {
-    width: 24px; height: 24px; border-radius: 7px;
-    background: var(--muted-surface); border: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: center;
-    color: var(--fg2); font-size: 11px;
-  }
-  .bar {
-    height: 5px; border-radius: 99px; background: var(--muted-surface);
-    overflow: hidden;
-  }
-  .bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
-  .bar.done > i { background: var(--green); }
-  .bar.err > i { background: var(--red); }
-  .bar.pause > i { background: var(--fg3); }
-  .pct { font-size: 11px; color: var(--fg2); margin-top: 5px; display: flex; justify-content: space-between; }
-  .num { font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 11px; padding: 3px 8px; border-radius: 99px;
-    border: 1px solid transparent; white-space: nowrap;
-  }
-  .badge .dot { width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
-  .badge.dl { color: var(--accent-strong); background: rgba(107,163,255,.14); }
-  .badge.merge { color: var(--amber); background: rgba(240,194,106,.14); }
-  .badge.queue { color: var(--fg2); background: var(--muted-surface); }
-  .badge.pause { color: var(--fg3); background: var(--muted-surface); }
-  .badge.done { color: var(--green); background: rgba(111,220,166,.14); }
-  .badge.err { color: var(--red); background: rgba(240,122,114,.14); }
-
-  /* ---------- row quick actions ---------- */
-  .row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-on); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+  .btn.ghost:hover { background: var(--hover); color: var(--text); }
+  .btn.danger-ghost { background: transparent; border-color: transparent; color: var(--danger); }
+  .btn.danger-ghost:hover { background: var(--hover); }
+  .btn.disabled { opacity: .45; pointer-events: none; }
   .icon-btn {
-    width: 26px; height: 26px; border-radius: 7px;
-    border: 1px solid transparent; background: transparent;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--fg2); cursor: pointer;
+    width: 28px; height: 28px; border-radius: var(--r-sm); border: 0; background: transparent;
+    color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   }
-  .icon-btn svg { width: 14px; height: 14px; }
-  .icon-btn:hover { background: var(--muted-surface); border-color: var(--border); color: var(--fg); }
-  .icon-btn.danger:hover { color: var(--red); }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn.danger:hover { color: var(--danger); }
 
-  /* ---------- context menu ---------- */
-  .ctx {
-    position: absolute; top: 118px; right: 82px; width: 190px;
-    background: var(--raised); border: 1px solid var(--border);
-    border-radius: 10px; padding: 5px;
-    box-shadow: 0 10px 30px rgba(0,0,0,.5);
-    font-size: 12px; color: var(--fg2); z-index: 10;
+  /* ---------- rows ---------- */
+  .list { flex: 1; min-height: 0; overflow: auto; padding: var(--s2); display: flex; flex-direction: column; gap: 2px; }
+  .row {
+    display: grid; grid-template-columns: 24px minmax(0,1fr) 140px 68px 74px 104px 72px;
+    align-items: center; gap: var(--s3); min-height: 52px; padding: 0 var(--s3);
+    border-radius: var(--r-md); position: relative;
   }
-  .ctx .item {
-    display: flex; align-items: center; gap: 8px;
-    padding: 6px 9px; border-radius: 6px; cursor: pointer;
+  .row:hover { background: var(--hover); }
+  .row.selected { background: var(--accent-subtle); }
+  .row .name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .row .name .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .name .s { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state-icon { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; }
+  .progress-cell { display: flex; flex-direction: column; gap: var(--s1); }
+  .bar { height: 5px; border-radius: 999px; background: var(--active); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .bar.success > i { background: var(--success); }
+  .bar.warning > i { background: var(--warning); }
+  .bar.danger > i { background: var(--danger); }
+  .bar.indeterminate > i { width: 38%; }
+  .progress-text { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .metric { font-size: 13px; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: var(--s2); height: 24px; padding: 0 var(--s2);
+    border-radius: 999px; background: var(--subtle); color: var(--text-2); font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); white-space: nowrap;
   }
-  .ctx .item:hover { background: var(--muted-surface); color: var(--fg); }
-  .ctx .item.danger { color: var(--red); }
-  .ctx .item .sc { margin-left: auto; color: var(--fg3); font-size: 10px; }
-  .ctx .sep { height: 1px; background: var(--border-subtle); margin: 4px 6px; }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+  .badge.accent .dot { background: var(--accent); }
+  .badge.success .dot { background: var(--success); }
+  .badge.warning .dot { background: var(--warning); }
+  .badge.danger .dot { background: var(--danger); }
+  .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
 
-  /* ---------- detail ---------- */
-  .detail { overflow: auto; }
+  /* ---------- detail pane ---------- */
+  .detail { border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  .detail-inner { padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
+  .detail-head { display: flex; flex-direction: column; gap: var(--s1); }
+  .detail-head h3 { font-size: 15px; line-height: 1.3; font-weight: 600; }
+  .detail-head p { font-size: 13px; color: var(--text-2); }
   .thumb {
-    margin: 14px 14px 0;
-    height: 148px; border-radius: var(--r-panel);
-    background: linear-gradient(135deg, #262633, #1b1b22 60%, #232a33);
-    border: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: center;
-    color: var(--fg3); font-size: 11px;
+    height: 148px; border-radius: var(--r-md); background: var(--subtle);
+    display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 12px;
+    overflow: hidden; position: relative;
   }
-  .d-body { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
-  .d-title { font-size: 15px; font-weight: 500; line-height: 1.35; }
-  .d-sub { font-size: 12px; color: var(--fg3); margin-top: 4px; }
-  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 10px; font-size: 12px; }
-  .kv dt { color: var(--fg3); }
-  .kv dd { color: var(--fg2); overflow-wrap: anywhere; }
-  .d-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .divider { height: 1px; background: var(--border-subtle); }
+  .thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, transparent 55%, var(--active)); }
+  .facts { display: flex; flex-direction: column; gap: var(--s2); }
+  .fact { display: grid; grid-template-columns: 88px minmax(0,1fr); gap: var(--s3); align-items: start; }
+  .fact .k { font-size: 13px; color: var(--text-3); }
+  .fact .v { font-size: 13px; color: var(--text-2); word-break: break-word; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .divider { height: 1px; background: var(--border); }
+  .error-box {
+    padding: var(--s3); border-radius: var(--r-md); background: var(--subtle);
+    color: var(--danger); font-size: 13px; word-break: break-word;
+  }
+  .output { display: flex; flex-direction: column; gap: var(--s2); }
+  .output h4 { font-size: 12px; font-weight: 500; color: var(--text-3); }
   .log {
-    font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--fg3); background: var(--bg);
-    border: 1px solid var(--border-subtle); border-radius: 10px;
-    padding: 10px 12px; max-height: 118px; overflow: auto;
+    background: var(--subtle); border-radius: var(--r-md); padding: var(--s3);
+    display: flex; flex-direction: column; gap: 2px;
   }
-  .log b { color: var(--fg2); font-weight: 400; }
-  .log .ok { color: var(--green); }
-
-  /* ---------- toast ---------- */
-  .toast {
-    position: absolute; right: 18px; bottom: 18px;
-    background: var(--raised); border: 1px solid var(--border);
-    border-radius: var(--r-panel);
-    padding: 10px 14px; font-size: 12px; color: var(--fg2);
-    display: flex; gap: 10px; align-items: center;
-    box-shadow: 0 8px 28px rgba(0,0,0,.45);
+  .log p { font: 12px/1.45 var(--mono); color: var(--text-2); word-break: break-word; }
+  .empty {
+    flex: 1; min-height: 420px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: var(--s2); padding: var(--s6); text-align: center;
   }
-  .toast .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green); }
+  .empty .icon { width: 40px; height: 40px; border-radius: 50%; background: var(--subtle); display: flex; align-items: center; justify-content: center; color: var(--text-3); margin-bottom: var(--s2); }
+  .empty h3 { font-size: 15px; font-weight: 600; }
+  .empty p { font-size: 13px; color: var(--text-2); max-width: 30ch; }
 
-  /* ---------- add download popup ---------- */
-  .popup-block { width: 500px; display: flex; flex-direction: column; gap: 8px; flex: none; }
-  .popup-caption { font-size: 11px; color: var(--fg3); padding-left: 2px; }
+  /* ---------- dialogs ---------- */
+  .dialog-stage {
+    width: 100%; min-height: 620px; border-radius: var(--r-lg); background: var(--subtle);
+    border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
+    padding: var(--s8); position: relative; overflow: hidden;
+  }
+  .dialog-stage::before {
+    content: ""; position: absolute; inset: 0; background: var(--scrim); opacity: .45;
+  }
   .dialog {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--r-panel); padding: 18px;
-    display: flex; flex-direction: column; gap: 14px;
-    box-shadow: 0 24px 60px rgba(0,0,0,.55);
+    width: 480px; max-width: 100%; background: var(--elevated); border-radius: var(--r-xl);
+    box-shadow: var(--shadow-lg); padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4);
+    position: relative; z-index: 1;
   }
-  .dialog h2 { font-size: 14px; font-weight: 500; }
-  .dialog label { font-size: 11px; color: var(--fg3); display: block; margin-bottom: 6px; }
-  .dialog .field {
-    height: 36px; background: var(--raised); border: 1px solid var(--accent);
-    border-radius: var(--r-ctrl); box-shadow: 0 0 0 3px rgba(107,163,255,.18);
-    display: flex; align-items: center; padding: 0 12px;
-    color: var(--fg); font-size: 13px;
+  .dialog.wide { width: 560px; }
+  .dialog-head { display: flex; flex-direction: column; gap: var(--s1); }
+  .dialog-head h3 { font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .dialog-head p { font-size: 13px; color: var(--text-2); }
+  .field { display: flex; flex-direction: column; gap: var(--s1); }
+  .field label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .input {
+    height: 36px; border-radius: var(--r-md); border: 1px solid var(--border-strong);
+    background: var(--subtle); padding: 0 var(--s3); display: flex; align-items: center;
+    font-size: 14px; color: var(--text); gap: var(--s2);
   }
-  .dialog .select {
-    height: 36px; padding: 0 12px;
-    background: var(--raised); border: 1px solid var(--border);
-    border-radius: var(--r-ctrl);
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    color: var(--fg); font-size: 12.5px; cursor: pointer;
+  .input.placeholder { color: var(--text-3); }
+  .input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-subtle); }
+  .select-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+  .hint-row { display: flex; align-items: center; gap: var(--s2); color: var(--text-3); font-size: 12px; }
+  .kbd {
+    font: 500 11px/1 var(--mono); background: var(--subtle); border: 1px solid var(--border);
+    border-radius: var(--r-sm); padding: 3px 5px; color: var(--text-2);
   }
-  .dialog .select .chev { color: var(--fg3); font-size: 10px; }
-  .dialog .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .dialog .hint { color: var(--fg3); font-size: 11px; display: flex; gap: 6px; align-items: center; }
-  .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--active); border-top-color: var(--accent); }
+  .dialog-footer { display: flex; justify-content: flex-end; gap: var(--s2); padding-top: var(--s2); }
+  .notice { padding: var(--s3); border-radius: var(--r-md); background: var(--subtle); color: var(--text-2); font-size: 13px; }
+
+  /* ---------- settings ---------- */
+  .setting-group { display: flex; flex-direction: column; gap: var(--s2); }
+  .setting-group > .label { font-size: 12px; color: var(--text-3); font-weight: 500; }
+  .segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--subtle); border-radius: var(--r-md); border: 1px solid var(--border); align-self: flex-start; }
+  .segmented span { height: 28px; padding: 0 var(--s3); display: inline-flex; align-items: center; border-radius: var(--r-sm); font-size: 13px; color: var(--text-2); }
+  .segmented span.on { background: var(--elevated); color: var(--text); box-shadow: var(--shadow-sm); font-weight: 500; }
+  .slider-row { display: flex; align-items: center; gap: var(--s3); }
+  .slider-track { flex: 1; height: 4px; border-radius: 999px; background: var(--active); position: relative; }
+  .slider-track::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 32%; border-radius: inherit; background: var(--accent); }
+  .slider-thumb { position: absolute; left: 32%; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: var(--elevated); border: 1px solid var(--border-strong); transform: translate(-50%, -50%); box-shadow: var(--shadow-sm); }
+  .slider-value { width: 76px; text-align: right; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+  /* ---------- setup ---------- */
+  .tool-list { display: flex; flex-direction: column; background: var(--subtle); border-radius: var(--r-lg); overflow: hidden; }
+  .tool-row { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+  .tool-row + .tool-row { border-top: 1px solid var(--border); }
+  .tool-head { display: flex; align-items: center; gap: var(--s2); }
+  .tool-head .name { font-size: 14px; font-weight: 600; }
+  .tool-head .purpose { font-size: 12px; color: var(--text-3); flex: 1; }
+  .cmd-row { display: flex; align-items: center; gap: var(--s2); background: var(--surface); border-radius: var(--r-md); padding: var(--s2) var(--s3); }
+  .cmd-row code { font: 12px/1.4 var(--mono); color: var(--text-2); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .path { font: 12px/1.4 var(--mono); color: var(--text-3); }
+
+  /* ---------- menu / toast ---------- */
+  .menu {
+    width: 220px; background: var(--elevated); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
+    padding: var(--s2); display: flex; flex-direction: column; gap: 2px;
+  }
+  .menu-item { height: 32px; padding: 0 var(--s3); border-radius: var(--r-sm); display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--text); }
+  .menu-item:hover { background: var(--hover); }
+  .menu-item.danger { color: var(--danger); }
+  .menu-sep { height: 1px; background: var(--border); margin: var(--s2) 0; }
+  .toast { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--elevated); box-shadow: var(--shadow-lg); font-size: 13px; }
+  .toast .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .toast.success .dot { background: var(--success); }
+  .toast.warning .dot { background: var(--warning); }
+
+  /* ---------- detail state grid ---------- */
+  .detail-grid { display: grid; grid-template-columns: repeat(3, 356px); gap: var(--s6); align-items: start; }
+  .detail-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+  .detail-card .detail { border-left: 0; overflow: visible; }
+  .detail-card .tag { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); background: var(--subtle); }
+
+  .notes { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--s4); }
+  .note { background: var(--subtle); border-radius: var(--r-lg); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+  .note h3 { font-size: 14px; font-weight: 600; }
+  .note p, .note li { font-size: 13px; color: var(--text-2); }
+  .note ul { padding-left: var(--s4); display: flex; flex-direction: column; gap: var(--s1); }
+
+  @media (max-width: 1200px) {
+    .grid-2, .detail-grid { grid-template-columns: 1fr; }
+    .window { height: auto; min-height: 700px; }
+  }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 </style>
 </head>
-<body>
+<body data-theme="dark">
 
-<div class="window" id="win">
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3" height="14" rx="1"/><rect x="14" y="5" width="3" height="14" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-4v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3v-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V3h4v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1v4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 3v3"/><path d="M12 18v3"/><path d="m5.6 5.6 2.1 2.1"/><path d="m16.3 16.3 2.1 2.1"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="m5.6 18.4 2.1-2.1"/><path d="m16.3 7.7 2.1-2.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="m6 7 1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></symbol>
+</svg>
 
-  <!-- native macOS title bar -->
-  <div class="mac-titlebar">
-    <div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>
-    <div class="mac-title">Snag</div>
+<header class="page-head">
+  <div>
+    <h1>Snag — UI refactor mockup</h1>
+    <p>Calm mode. One primary action per screen. Flat surfaces with hairline separators. 4pt spacing scale. Three text levels. Light and dark are first-class: use the toggle to check both.</p>
   </div>
+  <button class="theme-toggle" onclick="document.body.dataset.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark'">Toggle light / dark</button>
+</header>
 
-  <div class="app-body">
-  <!-- sidebar -->
-  <aside class="sidebar">
-    <div class="nav-section">Library</div>
-    <div class="nav-item on">
-      <svg style="color:var(--accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      All downloads <span class="count">7</span>
+<!-- ============================================================
+     DESIGN NOTES
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>What changed</h2><span>review checklist</span></div>
+  <div class="notes">
+    <div class="note">
+      <h3>Structure</h3>
+      <ul>
+        <li>Sidebar and content panel keep the original raised shadow and floating look.</li>
+        <li>Queue and detail share one raised surface, split by a hairline. The queue keeps its empty text. The detail pane hides when nothing is selected or the library is empty.</li>
+        <li>Outer padding 16, gap 16. Inner padding 16. Outer gap is never smaller than inner padding.</li>
+      </ul>
     </div>
-    <div class="nav-item">
-      <svg style="color:var(--accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Downloading <span class="count">3</span>
+    <div class="note">
+      <h3>Actions</h3>
+      <ul>
+        <li>Only “Add download” is a solid primary button on the main screen.</li>
+        <li>Detail pane actions are secondary or quiet.</li>
+        <li>Destructive actions are ghost buttons with danger text.</li>
+      </ul>
     </div>
-    <div class="nav-item">
-      <svg style="color:var(--fg3)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-      Queued <span class="count">1</span>
+    <div class="note">
+      <h3>Color &amp; type</h3>
+      <ul>
+        <li>Sidebar icons are neutral. Semantic color appears only on real job status.</li>
+        <li>Speed gauge uses accent, not red/amber/green thresholds.</li>
+        <li>Body 14, subhead 13, caption 12. All live numbers are tabular.</li>
+      </ul>
     </div>
-    <div class="nav-item">
-      <svg style="color:var(--amber)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="5" width="3" height="14"/><rect x="14" y="5" width="3" height="14"/></svg>
-      Paused <span class="count">1</span>
-    </div>
-    <div class="nav-item">
-      <svg style="color:var(--green)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>
-      Done <span class="count">1</span>
-    </div>
-    <div class="nav-item">
-      <svg style="color:var(--red)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
-      Failed <span class="count">1</span>
-    </div>
+  </div>
+</section>
 
-    <div class="nav-spacer"></div>
-    <hr>
-    <div class="nav-item">
-      <svg style="color:var(--fg3)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      Settings
-    </div>
-  </aside>
+<!-- ============================================================
+     MAIN WINDOW — POPULATED
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Main window — active queue</h2><span>selected job is downloading; all job states visible</span></div>
+  <div class="window">
+    <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Snag</div>
+    <div class="app-body">
+      <aside class="sidebar">
+        <div class="nav-section">Library</div>
+        <div class="nav-item on"><svg><use href="#i-download"/></svg>All downloads<span class="count">6</span></div>
+        <div class="nav-item"><svg><use href="#i-download"/></svg>Downloading<span class="count">2</span></div>
+        <div class="nav-item"><svg><use href="#i-clock"/></svg>Queued<span class="count">1</span></div>
+        <div class="nav-item"><svg><use href="#i-pause"/></svg>Paused<span class="count">1</span></div>
+        <div class="nav-item"><svg><use href="#i-check"/></svg>Done<span class="count">1</span></div>
+        <div class="nav-item"><svg><use href="#i-alert"/></svg>Failed<span class="count">1</span></div>
+        <div class="nav-spacer"></div>
+        <hr>
+        <div class="nav-item"><svg><use href="#i-alert"/></svg>Setup<span class="count">1</span></div>
+        <div class="nav-item"><svg><use href="#i-settings"/></svg>Settings</div>
+      </aside>
 
-  <!-- main column -->
-  <div class="content">
-    <div class="main">
-
-      <!-- queue -->
-      <div class="panel">
-        <div class="panel-head">
-          <div class="speed">↓ 4.3 MB/s</div>
-          <div class="spacer"></div>
-          <div class="search">🔍 Search downloads…</div>
-          <button class="btn sm ghost">Pause all</button>
-          <button class="btn sm ghost">Clear finished</button>
-          <button class="btn sm primary">＋ Add download</button>
-        </div>
-
-        <div class="tbody">
-          <div class="trow sel">
-            <div class="glyph">▶</div>
-            <div class="name">
-              <div class="t">Blender Studio — Sprite Fright (4K)</div>
-              <div class="s">youtube.com · 1080p MP4 · video + audio</div>
+      <div class="main-panel">
+        <div class="queue">
+          <div class="toolbar">
+            <div class="speed">
+              <svg style="color:var(--accent)"><use href="#i-download"/></svg>
+              <span class="tabular">12.4 MB/s</span>
             </div>
-            <div>
-              <div class="bar"><i style="width:62%"></i></div>
-              <div class="pct"><span>62%</span><span>00:42 left</span></div>
-            </div>
-            <div class="num">241 MB</div>
-            <div class="num">4.2 MB/s</div>
-            <div><span class="badge dl"><i class="dot"></i>Downloading</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="5" width="3" height="14"/><rect x="14" y="5" width="3" height="14"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-            </div>
+            <div class="spacer"></div>
+            <div class="search"><svg><use href="#i-search"/></svg>Search downloads…</div>
+            <button class="btn ghost">Pause all</button>
+            <button class="btn ghost">Clear finished</button>
+            <button class="btn primary"><svg><use href="#i-plus"/></svg>Add download</button>
           </div>
-
-          <div class="trow">
-            <div class="glyph">▶</div>
-            <div class="name">
-              <div class="t">Kurzgesagt — The Egg</div>
-              <div class="s">youtube.com · audio only (m4a) · 128 kbps</div>
+          <div class="list">
+            <div class="row selected">
+              <div class="state-icon" style="color:var(--accent)"><svg><use href="#i-download"/></svg></div>
+              <div class="name"><span class="t">Building a tiny cabin in the woods</span><span class="s">youtube.com · 1080p · mp4</span></div>
+              <div class="progress-cell"><div class="bar"><i style="width:62%"></i></div><span class="progress-text">62% · 1:48 left</span></div>
+              <span class="metric">428 MB</span>
+              <span class="metric">8.6 MB/s</span>
+              <span><span class="badge accent"><span class="dot"></span>Downloading</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-pause"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
-            <div>
-              <div class="bar"><i style="width:18%"></i></div>
-              <div class="pct"><span>18%</span><span>03:10 left</span></div>
+            <div class="row">
+              <div class="state-icon" style="color:var(--warning)"><svg><use href="#i-loader"/></svg></div>
+              <div class="name"><span class="t">Live set — Friday night</span><span class="s">twitch.tv · best · mp4</span></div>
+              <div class="progress-cell"><div class="bar warning indeterminate"><i></i></div><span class="progress-text">— MB/s</span></div>
+              <span class="metric">1.20 GB</span>
+              <span class="metric">— MB/s</span>
+              <span><span class="badge warning"><span class="dot"></span>Merging</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-pause"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
-            <div class="num">9.1 MB</div>
-            <div class="num">96 KB/s</div>
-            <div><span class="badge dl"><i class="dot"></i>Downloading</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="5" width="3" height="14"/><rect x="14" y="5" width="3" height="14"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+            <div class="row">
+              <div class="state-icon" style="color:var(--warning)"><svg><use href="#i-pause"/></svg></div>
+              <div class="name"><span class="t">City walk in the rain — 4K</span><span class="s">youtube.com · 1080p · mp4</span></div>
+              <div class="progress-cell"><div class="bar"><i style="width:34%;background:var(--text-3)"></i></div><span class="progress-text">— MB/s</span></div>
+              <span class="metric">640 MB</span>
+              <span class="metric">— MB/s</span>
+              <span><span class="badge"><span class="dot" style="background:var(--warning)"></span>Paused</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-play"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
-          </div>
-
-          <div class="trow">
-            <div class="glyph">⚙</div>
-            <div class="name">
-              <div class="t">Rust Conf 2026 — Keynote</div>
-              <div class="s">youtube.com · 1440p AV1 · merging with ffmpeg</div>
+            <div class="row">
+              <div class="state-icon" style="color:var(--text-3)"><svg><use href="#i-clock"/></svg></div>
+              <div class="name"><span class="t">How a film score gets made</span><span class="s">vimeo.com · 720p · mp4</span></div>
+              <div class="progress-cell"><div class="bar"><i style="width:0"></i></div><span class="progress-text">— MB/s</span></div>
+              <span class="metric">212 MB</span>
+              <span class="metric">— MB/s</span>
+              <span><span class="badge"><span class="dot"></span>Queued</span></span>
+              <div class="row-actions"><button class="icon-btn danger"><svg><use href="#i-x"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
-            <div>
-              <div class="bar"><i style="width:100%"></i></div>
-              <div class="pct"><span>Merging</span><span>ffmpeg</span></div>
+            <div class="row">
+              <div class="state-icon" style="color:var(--success)"><svg><use href="#i-check"/></svg></div>
+              <div class="name"><span class="t">Synthwave mix — 90 minutes</span><span class="s">soundcloud.com · audio · m4a</span></div>
+              <div class="progress-cell"><div class="bar success"><i style="width:100%"></i></div><span class="progress-text">100% · done</span></div>
+              <span class="metric">128 MB</span>
+              <span class="metric">— MB/s</span>
+              <span><span class="badge success"><span class="dot"></span>Done</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-folder"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
-            <div class="num">1.21 GB</div>
-            <div class="num">—</div>
-            <div><span class="badge merge"><i class="dot"></i>Merging</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="5" width="3" height="14"/><rect x="14" y="5" width="3" height="14"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-            </div>
-          </div>
-
-          <div class="trow">
-            <div class="glyph">⏸</div>
-            <div class="name">
-              <div class="t">Vimeo — Nuke Compositing 101</div>
-              <div class="s">vimeo.com · 1080p MP4 · #3 in queue</div>
-            </div>
-            <div>
-              <div class="bar"><i style="width:0%"></i></div>
-              <div class="pct"><span>Queued</span><span>—</span></div>
-            </div>
-            <div class="num">—</div>
-            <div class="num">—</div>
-            <div><span class="badge queue"><i class="dot"></i>Queued</span></div>
-            <div class="row-actions">
-              <button class="icon-btn danger" title="Remove from queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-            </div>
-          </div>
-
-          <div class="trow">
-            <div class="glyph">⏸</div>
-            <div class="name">
-              <div class="t">Documentary — Part 2</div>
-              <div class="s">archive.org · 720p MP4 · paused by you</div>
-            </div>
-            <div>
-              <div class="bar pause"><i style="width:41%"></i></div>
-              <div class="pct"><span>41%</span><span>paused</span></div>
-            </div>
-            <div class="num">388 MB</div>
-            <div class="num">—</div>
-            <div><span class="badge pause"><i class="dot"></i>Paused</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Resume"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-            </div>
-          </div>
-
-          <div class="trow">
-            <div class="glyph">✓</div>
-            <div class="name">
-              <div class="t">Sound design talk — full session</div>
-              <div class="s">~/Downloads/Sound design talk.mp4</div>
-            </div>
-            <div>
-              <div class="bar done"><i style="width:100%"></i></div>
-              <div class="pct"><span>Done</span><span>1m 12s</span></div>
-            </div>
-            <div class="num">702 MB</div>
-            <div class="num">—</div>
-            <div><span class="badge done"><i class="dot"></i>Done</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Open folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
-            </div>
-          </div>
-
-          <div class="trow">
-            <div class="glyph" style="color:var(--red)">!</div>
-            <div class="name">
-              <div class="t">Private video — 1a2b3c</div>
-              <div class="s">youtube.com · this video is private (403)</div>
-            </div>
-            <div>
-              <div class="bar err"><i style="width:0%"></i></div>
-              <div class="pct"><span>Failed</span><span>—</span></div>
-            </div>
-            <div class="num">—</div>
-            <div class="num">—</div>
-            <div><span class="badge err"><i class="dot"></i>Error</span></div>
-            <div class="row-actions">
-              <button class="icon-btn" title="Retry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg></button>
-              <button class="icon-btn" title="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+            <div class="row">
+              <div class="state-icon" style="color:var(--danger)"><svg><use href="#i-alert"/></svg></div>
+              <div class="name"><span class="t">Documentary — director's cut</span><span class="s">archive.org · 1080p · mp4</span></div>
+              <div class="progress-cell"><div class="bar danger"><i style="width:18%"></i></div><span class="progress-text">— MB/s</span></div>
+              <span class="metric">—</span>
+              <span class="metric">— MB/s</span>
+              <span><span class="badge danger"><span class="dot"></span>Failed</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-refresh"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
           </div>
         </div>
 
-        <!-- right-click menu on the first row -->
-        <div class="ctx">
-          <div class="item"><span>⏸</span> Pause</div>
-          <div class="item"><span>📂</span> Open folder</div>
-          <div class="item"><span>🔗</span> Copy link</div>
-          <div class="sep"></div>
-          <div class="item danger"><span>✕</span> Cancel and delete part</div>
+        <aside class="detail">
+          <div class="detail-inner">
+            <div class="thumb">thumbnail · 16:9 preview</div>
+            <div class="detail-head">
+              <h3>Building a tiny cabin in the woods</h3>
+              <p>Downloading</p>
+            </div>
+            <div class="facts">
+              <div class="fact"><span class="k">Source</span><span class="v">https://www.youtube.com/watch?v=dQw4w9WgXcQ</span></div>
+              <div class="fact"><span class="k">Format</span><span class="v">1080p · mp4 · 428 MB</span></div>
+              <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Building a tiny cabin in the woods.mp4</span></div>
+              <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+            </div>
+            <div class="actions">
+              <button class="btn">Pause</button>
+              <button class="btn ghost">Open folder</button>
+              <button class="btn danger-ghost">Cancel</button>
+            </div>
+            <div class="divider"></div>
+            <div class="output">
+              <h4>Output</h4>
+              <div class="log">
+                <p>[download] Destination: Building a tiny cabin in the woods.f137.mp4</p>
+                <p>[download] 62.4% of 428.12MiB at 8.60MiB/s ETA 00:01:48</p>
+                <p>[download] Destination: Building a tiny cabin in the woods.f251.webm</p>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     MAIN WINDOW — EMPTY / FILTERED EMPTY
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Main window — empty states</h2><span>no jobs yet, and a filter with no matches</span></div>
+  <div class="grid-2">
+    <div class="window compact">
+      <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Snag</div>
+      <div class="app-body">
+        <aside class="sidebar">
+          <div class="nav-section">Library</div>
+          <div class="nav-item on"><svg><use href="#i-download"/></svg>All downloads<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-download"/></svg>Downloading<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-clock"/></svg>Queued<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-pause"/></svg>Paused<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-check"/></svg>Done<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-alert"/></svg>Failed<span class="count">0</span></div>
+          <div class="nav-spacer"></div><hr>
+          <div class="nav-item"><svg><use href="#i-settings"/></svg>Settings</div>
+        </aside>
+        <div class="main-panel single">
+          <div class="queue">
+            <div class="toolbar">
+              <div class="speed"><svg style="color:var(--accent)"><use href="#i-download"/></svg><span class="tabular">0.0 MB/s</span></div>
+              <div class="spacer"></div>
+              <div class="search"><svg><use href="#i-search"/></svg>Search downloads…</div>
+              <button class="btn ghost">Pause all</button>
+              <button class="btn ghost">Clear finished</button>
+              <button class="btn primary"><svg><use href="#i-plus"/></svg>Add download</button>
+            </div>
+            <div class="empty">
+              <div class="icon"><svg><use href="#i-download"/></svg></div>
+              <h3>No downloads yet</h3>
+              <p>Paste a video link to start. Press ⌘N or use Add download.</p>
+            </div>
+          </div>
         </div>
       </div>
+    </div>
 
-      <!-- detail -->
-      <div class="panel detail">
+    <div class="window compact">
+      <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Snag</div>
+      <div class="app-body">
+        <aside class="sidebar">
+          <div class="nav-section">Library</div>
+          <div class="nav-item"><svg><use href="#i-download"/></svg>All downloads<span class="count">3</span></div>
+          <div class="nav-item"><svg><use href="#i-download"/></svg>Downloading<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-clock"/></svg>Queued<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-pause"/></svg>Paused<span class="count">0</span></div>
+          <div class="nav-item"><svg><use href="#i-check"/></svg>Done<span class="count">3</span></div>
+          <div class="nav-item on"><svg><use href="#i-alert"/></svg>Failed<span class="count">0</span></div>
+          <div class="nav-spacer"></div><hr>
+          <div class="nav-item"><svg><use href="#i-settings"/></svg>Settings</div>
+        </aside>
+        <div class="main-panel single">
+          <div class="queue">
+            <div class="toolbar">
+              <div class="speed"><svg style="color:var(--accent)"><use href="#i-download"/></svg><span class="tabular">0.0 MB/s</span></div>
+              <div class="spacer"></div>
+              <div class="search"><svg><use href="#i-search"/></svg>Search downloads…</div>
+              <button class="btn ghost">Pause all</button>
+              <button class="btn ghost">Clear finished</button>
+              <button class="btn primary"><svg><use href="#i-plus"/></svg>Add download</button>
+            </div>
+            <div class="empty">
+              <div class="icon"><svg><use href="#i-list"/></svg></div>
+              <h3>No failed downloads</h3>
+              <p>Everything in this filter is clear.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     DETAIL PANE STATES
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Detail pane — every job state</h2><span>actions stay quiet; error text sits near the source</span></div>
+  <div class="detail-grid">
+    <div class="detail-card">
+      <div class="tag">Queued</div>
+      <div class="detail"><div class="detail-inner">
         <div class="thumb">thumbnail · 16:9 preview</div>
-        <div class="d-body">
-          <div>
-            <div class="d-title">Blender Studio — Sprite Fright (4K)</div>
-            <div class="d-sub">Selected row · 2 files: video 1080p + audio 128k</div>
+        <div class="detail-head"><h3>How a film score gets made</h3><p>Queued</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://vimeo.com/123456</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">720p · mp4 · 212 MB</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/How a film score gets made.mp4</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+        </div>
+        <div class="actions"><button class="btn ghost danger-ghost">Remove from queue</button></div>
+        <div class="divider"></div>
+        <div class="output"><h4>Output</h4><div class="log"><p>waiting for output…</p></div></div>
+      </div></div>
+    </div>
+
+    <div class="detail-card">
+      <div class="tag">Downloading</div>
+      <div class="detail"><div class="detail-inner">
+        <div class="thumb">thumbnail · 16:9 preview</div>
+        <div class="detail-head"><h3>Building a tiny cabin in the woods</h3><p>Downloading · 62% · 1:48 left</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://www.youtube.com/watch?v=dQw4w9WgXcQ</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">1080p · mp4 · 428 MB</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Building a tiny cabin in the woods.mp4</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+        </div>
+        <div class="actions"><button class="btn">Pause</button><button class="btn ghost">Open folder</button><button class="btn danger-ghost">Cancel</button></div>
+        <div class="divider"></div>
+        <div class="output"><h4>Output</h4><div class="log"><p>[download] 62.4% of 428.12MiB at 8.60MiB/s ETA 00:01:48</p></div></div>
+      </div></div>
+    </div>
+
+    <div class="detail-card">
+      <div class="tag">Merging</div>
+      <div class="detail"><div class="detail-inner">
+        <div class="thumb">thumbnail · 16:9 preview</div>
+        <div class="detail-head"><h3>Live set — Friday night</h3><p>Merging video and audio</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://www.twitch.tv/videos/987654</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">best · mp4 · 1.20 GB</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Live set — Friday night.mp4</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · ffmpeg</span></div>
+        </div>
+        <div class="actions"><button class="btn">Pause</button><button class="btn ghost">Open folder</button><button class="btn danger-ghost">Cancel</button></div>
+        <div class="divider"></div>
+        <div class="output"><h4>Output</h4><div class="log"><p>[ffmpeg] Merging formats into "Live set — Friday night.mp4"</p></div></div>
+      </div></div>
+    </div>
+
+    <div class="detail-card">
+      <div class="tag">Paused</div>
+      <div class="detail"><div class="detail-inner">
+        <div class="thumb">thumbnail · 16:9 preview</div>
+        <div class="detail-head"><h3>City walk in the rain — 4K</h3><p>Paused · 34%</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://www.youtube.com/watch?v=abc123</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">1080p · mp4 · 640 MB</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/City walk in the rain — 4K.mp4</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+        </div>
+        <div class="actions"><button class="btn">Resume</button><button class="btn ghost">Open folder</button><button class="btn danger-ghost">Cancel</button></div>
+        <div class="divider"></div>
+        <div class="output"><h4>Output</h4><div class="log"><p>[download] Paused at 34.1%</p></div></div>
+      </div></div>
+    </div>
+
+    <div class="detail-card">
+      <div class="tag">Done</div>
+      <div class="detail"><div class="detail-inner">
+        <div class="thumb">thumbnail · 16:9 preview</div>
+        <div class="detail-head"><h3>Synthwave mix — 90 minutes</h3><p>Done · 128 MB</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://soundcloud.com/artist/synthwave-mix</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">audio · m4a · 128 MB</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Synthwave mix — 90 minutes.m4a</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+        </div>
+        <div class="actions"><button class="btn">Open folder</button><button class="btn ghost danger-ghost">Remove from list</button></div>
+        <div class="divider"></div>
+        <div class="output"><h4>Output</h4><div class="log"><p>[download] 100% of 128.40MiB</p><p>[Merger] Merged formats into m4a</p></div></div>
+      </div></div>
+    </div>
+
+    <div class="detail-card">
+      <div class="tag">Failed</div>
+      <div class="detail"><div class="detail-inner">
+        <div class="thumb">thumbnail · 16:9 preview</div>
+        <div class="detail-head"><h3>Documentary — director's cut</h3><p>Failed</p></div>
+        <div class="facts">
+          <div class="fact"><span class="k">Source</span><span class="v">https://archive.org/details/documentary</span></div>
+          <div class="fact"><span class="k">Format</span><span class="v">1080p · mp4 · size unknown</span></div>
+          <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Documentary — director's cut.mp4</span></div>
+          <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+        </div>
+        <div class="actions"><button class="btn">Retry</button><button class="btn ghost">Open folder</button><button class="btn danger-ghost">Cancel</button></div>
+        <div class="divider"></div>
+        <div class="error-box">ERROR: unable to download video data: HTTP Error 403: Forbidden</div>
+        <div class="output"><h4>Output</h4><div class="log"><p>[download] Got server HTTP error: HTTP Error 403: Forbidden</p><p>[download] Retrying fragment 12 (1/10)…</p></div></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     ADD DIALOG STATES
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Add download dialog — every state</h2><span>idle, probing, formats ready, probe failed</span></div>
+  <div class="grid-2">
+    <div class="dialog-stage">
+      <div class="dialog">
+        <div class="dialog-head"><h3>Add download</h3></div>
+        <div class="field"><label>Link</label><div class="input placeholder">Paste a video link…</div></div>
+        <div class="select-row">
+          <div class="field"><label>Format</label><div class="input placeholder">Best available</div></div>
+          <div class="field"><label>Save to</label><div class="input">~/Downloads</div></div>
+        </div>
+        <div class="hint-row"><span class="kbd">Enter</span> add <span class="kbd">Esc</span> close <span class="kbd">⌘V</span> paste a link</div>
+        <div class="dialog-footer"><button class="btn ghost">Cancel</button><button class="btn primary disabled">Add to queue</button></div>
+      </div>
+    </div>
+
+    <div class="dialog-stage">
+      <div class="dialog">
+        <div class="dialog-head"><h3>Add download</h3></div>
+        <div class="field"><label>Link</label><div class="input focus">https://www.youtube.com/watch?v=dQw4w9WgXcQ</div></div>
+        <div class="select-row">
+          <div class="field"><label>Format</label><div class="input placeholder">Reading formats…</div></div>
+          <div class="field"><label>Save to</label><div class="input">~/Downloads</div></div>
+        </div>
+        <div class="hint-row"><span class="spinner"></span> Reading formats from this link…</div>
+        <div class="dialog-footer"><button class="btn ghost">Cancel</button><button class="btn primary disabled">Add to queue</button></div>
+      </div>
+    </div>
+
+    <div class="dialog-stage">
+      <div class="dialog">
+        <div class="dialog-head"><h3>Add download</h3></div>
+        <div class="field"><label>Link</label><div class="input">https://www.youtube.com/watch?v=dQw4w9WgXcQ</div></div>
+        <div class="select-row">
+          <div class="field"><label>Format</label><div class="input">1080p · mp4 · 428 MB</div></div>
+          <div class="field"><label>Save to</label><div class="input">~/Downloads</div></div>
+        </div>
+        <div class="hint-row"><span class="kbd">Enter</span> add <span class="kbd">Esc</span> close <span class="kbd">⌘V</span> paste a link</div>
+        <div class="dialog-footer"><button class="btn ghost">Cancel</button><button class="btn primary">Add to queue</button></div>
+      </div>
+    </div>
+
+    <div class="dialog-stage">
+      <div class="dialog">
+        <div class="dialog-head"><h3>Add download</h3></div>
+        <div class="field"><label>Link</label><div class="input">https://example.com/private-video</div></div>
+        <div class="select-row">
+          <div class="field"><label>Format</label><div class="input placeholder">Best available</div></div>
+          <div class="field"><label>Save to</label><div class="input">~/Downloads</div></div>
+        </div>
+        <div class="notice" style="color:var(--warning)">Could not read formats. Add will let yt-dlp choose.</div>
+        <div class="dialog-footer"><button class="btn ghost">Cancel</button><button class="btn primary">Add to queue</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     SETTINGS DIALOG
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Settings dialog</h2><span>one primary action: Save</span></div>
+  <div class="grid-2">
+    <div class="dialog-stage">
+      <div class="dialog">
+        <div class="dialog-head"><h3>Settings</h3><p>Where files go, how many run at once, and the per-job speed limit.</p></div>
+        <div class="setting-group">
+          <span class="label">Appearance</span>
+          <div class="segmented"><span>Light</span><span class="on">Dark</span><span>System</span></div>
+        </div>
+        <div class="field"><label>Output folder</label><div class="input">~/Downloads</div></div>
+        <div class="field"><label>Jobs at once</label><div class="input">2</div></div>
+        <div class="field">
+          <label>Speed limit per job</label>
+          <div class="slider-row">
+            <div class="slider-track"><div class="slider-thumb"></div></div>
+            <span class="slider-value">16 MB/s</span>
           </div>
+        </div>
+        <div class="dialog-footer"><button class="btn ghost">Cancel</button><button class="btn primary">Save</button></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="note">
+        <h3>Dialog rules applied</h3>
+        <ul>
+          <li>Surface elevated, radius 20, shadow large.</li>
+          <li>Fields are 16 apart. Label to input is 4.</li>
+          <li>Cancel is ghost. Save is the only primary.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
 
-          <dl class="kv">
-            <dt>Source</dt><dd>youtube.com/watch?v=dQw4w9WgXcQ</dd>
-            <dt>Format</dt><dd>137+140 · mp4 (h264 + m4a)</dd>
-            <dt>Output</dt><dd>~/Downloads/Sprite Fright.mp4</dd>
-            <dt>Backend</dt><dd>yt-dlp 2026.12.12 · aria2c -x16</dd>
-          </dl>
-
-          <div class="d-actions">
-            <button class="btn sm primary">Pause</button>
-            <button class="btn sm">Open folder</button>
-            <button class="btn sm danger">Cancel</button>
+<!-- ============================================================
+     SETUP DIALOG
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Setup dialog — missing tools and all found</h2><span>one grouped list, no nested cards</span></div>
+  <div class="grid-2">
+    <div class="dialog-stage">
+      <div class="dialog wide">
+        <div class="dialog-head"><h3>Install missing tools</h3><p>2 tools are missing on PATH. Install them, then check again.</p></div>
+        <div class="tool-list">
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">yt-dlp</span><span class="purpose">Resolves pages and drives downloads</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/opt/homebrew/bin/yt-dlp</span>
           </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">aria2c</span><span class="purpose">Downloads media bytes with multiple connections</span><span class="badge warning"><span class="dot"></span>Missing</span></div>
+            <div class="cmd-row"><code>$ brew install aria2</code><button class="icon-btn"><svg><use href="#i-copy"/></svg></button></div>
+          </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">ffmpeg</span><span class="purpose">Merges streams and makes thumbnails</span><span class="badge warning"><span class="dot"></span>Missing</span></div>
+            <div class="cmd-row"><code>$ brew install ffmpeg</code><button class="icon-btn"><svg><use href="#i-copy"/></svg></button></div>
+          </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">curl</span><span class="purpose">Fetches thumbnails and fallback pages</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/usr/bin/curl</span>
+          </div>
+        </div>
+        <div class="notice">After installing, click Check again. Snag searches your shell and package manager paths.</div>
+        <div class="dialog-footer"><button class="btn ghost">Later</button><button class="btn">Copy commands</button><button class="btn primary"><svg><use href="#i-refresh"/></svg>Check again</button></div>
+      </div>
+    </div>
 
-          <div class="divider"></div>
+    <div class="dialog-stage">
+      <div class="dialog wide">
+        <div class="dialog-head"><h3>Install missing tools</h3><p>All required tools are installed.</p></div>
+        <div class="tool-list">
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">yt-dlp</span><span class="purpose">Resolves pages and drives downloads</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/opt/homebrew/bin/yt-dlp</span>
+          </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">aria2c</span><span class="purpose">Downloads media bytes with multiple connections</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/opt/homebrew/bin/aria2c</span>
+          </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">ffmpeg</span><span class="purpose">Merges streams and makes thumbnails</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/opt/homebrew/bin/ffmpeg</span>
+          </div>
+          <div class="tool-row">
+            <div class="tool-head"><span class="name">curl</span><span class="purpose">Fetches thumbnails and fallback pages</span><span class="badge success"><span class="dot"></span>Found</span></div>
+            <span class="path">/usr/bin/curl</span>
+          </div>
+        </div>
+        <div class="dialog-footer"><button class="btn ghost">Later</button><button class="btn primary"><svg><use href="#i-refresh"/></svg>Check again</button></div>
+      </div>
+    </div>
+  </div>
+</section>
 
-          <div>
-            <div class="d-sub" style="margin-bottom:8px">Output</div>
-            <div class="log">
-              <div><b>[download]</b> 137+140 · 241 MB / 388 MB · 4.2 MB/s</div>
-              <div><b>[aria2c]</b> 16 connections · resume on</div>
-              <div><b>dest</b> ~/Downloads/Sprite Fright.f137.mp4</div>
-              <div class="ok">[download] audio 140 finished</div>
+<!-- ============================================================
+     ROW MENU & TOASTS
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Row menu and toasts</h2><span>quiet destructive item; semantic dot only on real status</span></div>
+  <div class="grid-2">
+    <div class="dialog-stage" style="min-height:420px">
+      <div class="menu">
+        <div class="menu-item"><svg><use href="#i-pause"/></svg>Pause</div>
+        <div class="menu-item"><svg><use href="#i-folder"/></svg>Open folder</div>
+        <div class="menu-item"><svg><use href="#i-copy"/></svg>Copy link</div>
+        <div class="menu-sep"></div>
+        <div class="menu-item danger"><svg><use href="#i-trash"/></svg>Cancel and delete part</div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="toast success"><span class="dot"></span>Building a tiny cabin in the woods finished</div>
+      <div class="toast warning"><span class="dot"></span>Already in the queue</div>
+      <div class="toast"><span class="dot" style="background:var(--accent)"></span>Link copied</div>
+      <div class="note">
+        <h3>Menu rules</h3>
+        <ul>
+          <li>Menus are elevated surfaces, radius 14, large shadow.</li>
+          <li>Danger items are text-only in the menu.</li>
+          <li>Toasts use a status dot, not a full colored pill.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     LIGHT THEME SAMPLE
+     ============================================================ -->
+<section>
+  <div class="section-title"><h2>Light theme — same main window</h2><span>forced light colors to verify both modes</span></div>
+  <div class="window compact" data-theme="light" style="--bg:#FFFFFF;--surface:#FFFFFF;--subtle:#F5F5F7;--elevated:#FFFFFF;--hover:rgba(0,0,0,.04);--active:rgba(0,0,0,.08);--border:rgba(0,0,0,.08);--border-strong:rgba(0,0,0,.16);--text:#1D1D1F;--text-2:#6E6E73;--text-3:#8E8E93;--accent:#007AFF;--accent-subtle:rgba(0,122,255,.12);--accent-on:#FFFFFF;--success:#248A3D;--warning:#B25000;--danger:#D70015;">
+    <div class="titlebar"><div class="traffic"><i class="close"></i><i class="min"></i><i class="zoom"></i></div>Snag</div>
+    <div class="app-body">
+      <aside class="sidebar">
+        <div class="nav-section">Library</div>
+        <div class="nav-item on"><svg><use href="#i-download"/></svg>All downloads<span class="count">3</span></div>
+        <div class="nav-item"><svg><use href="#i-download"/></svg>Downloading<span class="count">1</span></div>
+        <div class="nav-item"><svg><use href="#i-clock"/></svg>Queued<span class="count">0</span></div>
+        <div class="nav-item"><svg><use href="#i-pause"/></svg>Paused<span class="count">0</span></div>
+        <div class="nav-item"><svg><use href="#i-check"/></svg>Done<span class="count">2</span></div>
+        <div class="nav-item"><svg><use href="#i-alert"/></svg>Failed<span class="count">0</span></div>
+        <div class="nav-spacer"></div><hr>
+        <div class="nav-item"><svg><use href="#i-settings"/></svg>Settings</div>
+      </aside>
+      <div class="main-panel">
+        <div class="queue">
+          <div class="toolbar">
+            <div class="speed"><svg style="color:var(--accent)"><use href="#i-download"/></svg><span class="tabular">8.6 MB/s</span></div>
+            <div class="spacer"></div>
+            <div class="search"><svg><use href="#i-search"/></svg>Search downloads…</div>
+            <button class="btn ghost">Pause all</button>
+            <button class="btn ghost">Clear finished</button>
+            <button class="btn primary"><svg><use href="#i-plus"/></svg>Add download</button>
+          </div>
+          <div class="list">
+            <div class="row selected">
+              <div class="state-icon" style="color:var(--accent)"><svg><use href="#i-download"/></svg></div>
+              <div class="name"><span class="t">Building a tiny cabin in the woods</span><span class="s">youtube.com · 1080p · mp4</span></div>
+              <div class="progress-cell"><div class="bar"><i style="width:62%"></i></div><span class="progress-text">62% · 1:48 left</span></div>
+              <span class="metric">428 MB</span><span class="metric">8.6 MB/s</span>
+              <span><span class="badge accent"><span class="dot"></span>Downloading</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-pause"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="row">
+              <div class="state-icon" style="color:var(--success)"><svg><use href="#i-check"/></svg></div>
+              <div class="name"><span class="t">Synthwave mix — 90 minutes</span><span class="s">soundcloud.com · audio · m4a</span></div>
+              <div class="progress-cell"><div class="bar success"><i style="width:100%"></i></div><span class="progress-text">100% · done</span></div>
+              <span class="metric">128 MB</span><span class="metric">— MB/s</span>
+              <span><span class="badge success"><span class="dot"></span>Done</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-folder"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="row">
+              <div class="state-icon" style="color:var(--success)"><svg><use href="#i-check"/></svg></div>
+              <div class="name"><span class="t">Intro to CSS grid</span><span class="s">youtube.com · 720p · mp4</span></div>
+              <div class="progress-cell"><div class="bar success"><i style="width:100%"></i></div><span class="progress-text">100% · done</span></div>
+              <span class="metric">84 MB</span><span class="metric">— MB/s</span>
+              <span><span class="badge success"><span class="dot"></span>Done</span></span>
+              <div class="row-actions"><button class="icon-btn"><svg><use href="#i-folder"/></svg></button><button class="icon-btn"><svg><use href="#i-more"/></svg></button></div>
             </div>
           </div>
         </div>
+        <aside class="detail"><div class="detail-inner">
+          <div class="thumb">thumbnail · 16:9 preview</div>
+          <div class="detail-head"><h3>Building a tiny cabin in the woods</h3><p>Downloading</p></div>
+          <div class="facts">
+            <div class="fact"><span class="k">Source</span><span class="v">https://www.youtube.com/watch?v=dQw4w9WgXcQ</span></div>
+            <div class="fact"><span class="k">Format</span><span class="v">1080p · mp4 · 428 MB</span></div>
+            <div class="fact"><span class="k">Output</span><span class="v">~/Downloads/Building a tiny cabin in the woods.mp4</span></div>
+            <div class="fact"><span class="k">Backend</span><span class="v">yt-dlp · aria2c</span></div>
+          </div>
+          <div class="actions"><button class="btn">Pause</button><button class="btn ghost">Open folder</button><button class="btn danger-ghost">Cancel</button></div>
+          <div class="divider"></div>
+          <div class="output"><h4>Output</h4><div class="log"><p>[download] 62.4% of 428.12MiB at 8.60MiB/s ETA 00:01:48</p></div></div>
+        </div></aside>
       </div>
     </div>
-
-    <div class="toast">
-      <i class="dot"></i> Sound design talk — full session finished
-    </div>
   </div>
-  </div>
-</div>
-
-<!-- add download popup -->
-<div class="popup-block">
-  <div class="popup-caption">Add download popup — opens from “+ Add download” in the queue header or ⌘N. Pasting a link (⌘V) opens it prefilled.</div>
-  <div class="dialog">
-    <h2>Add download</h2>
-    <div>
-      <label>Link</label>
-      <div class="field">https://www.youtube.com/watch?v=dQw4w9WgXcQ</div>
-    </div>
-    <div class="row2">
-      <div>
-        <label>Format</label>
-        <div class="select">Best MP4 · 1080p <span class="chev">▾</span></div>
-      </div>
-      <div>
-        <label>Save to</label>
-        <div class="select">~/Downloads <span class="chev">▾</span></div>
-      </div>
-    </div>
-    <div class="hint">
-      <span class="kbd">⏎</span> add <span class="kbd">esc</span> close <span class="kbd">⌘V</span> paste a link from anywhere
-    </div>
-    <div class="actions">
-      <button class="btn sm ghost">Cancel</button>
-      <button class="btn sm primary">Add to queue</button>
-    </div>
-  </div>
-</div>
+</section>
 
 </body>
 </html>

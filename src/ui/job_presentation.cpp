@@ -58,14 +58,3 @@ const char *ui_filter_icon(int filter) {
     default: return CUI_ICON_DOWNLOAD;
     }
 }
-
-cui_color ui_filter_color(int filter) {
-    switch (filter) {
-    case DL_FILTER_DOWNLOADING: return CUI_COLOR_ACCENT;
-    case DL_FILTER_QUEUED: return CUI_COLOR_TEXT_MUTED;
-    case DL_FILTER_PAUSED: return CUI_COLOR_WARNING;
-    case DL_FILTER_DONE: return CUI_COLOR_SUCCESS;
-    case DL_FILTER_FAILED: return CUI_COLOR_DANGER;
-    default: return CUI_COLOR_ACCENT;
-    }
-}
