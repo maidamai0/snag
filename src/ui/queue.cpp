@@ -340,9 +340,69 @@ static void queue_header(cui_ctx *ui, app_ui *s) {
 }
 
 /**
- * \brief Scrollable filtered job list.
+ * \brief Title, description and icon for an empty queue view.
+ */
+static void queue_empty_text(const app_ui *s, const char **title,
+                             const char **desc, const char **icon) {
+    *icon = CUI_ICON_LIST;
+    if (s->jobs->count == 0) {
+        *title = "No downloads yet";
+        *desc = "Paste a video link to start. Press ⌘N or use Add download.";
+        *icon = CUI_ICON_DOWNLOAD;
+        return;
+    }
+    if (s->search[0]) {
+        *title = "No matches";
+        *desc = "Try another search.";
+        *icon = CUI_ICON_SEARCH;
+        return;
+    }
+    switch (s->tab) {
+    case DL_FILTER_DOWNLOADING:
+        *title = "No downloads running";
+        *desc = "Started downloads appear here.";
+        break;
+    case DL_FILTER_QUEUED:
+        *title = "Nothing queued";
+        *desc = "New links wait here.";
+        break;
+    case DL_FILTER_PAUSED:
+        *title = "Nothing paused";
+        *desc = "Paused downloads appear here.";
+        break;
+    case DL_FILTER_DONE:
+        *title = "No finished downloads";
+        *desc = "Completed downloads appear here.";
+        break;
+    case DL_FILTER_FAILED:
+        *title = "No failed downloads";
+        *desc = "Everything in this filter is clear.";
+        break;
+    default:
+        *title = "No downloads";
+        *desc = "Nothing in this view.";
+        break;
+    }
+}
+
+/**
+ * \brief Scrollable filtered job list, or its empty-state text.
  */
 static void queue_list(cui_ctx *ui, app_ui *s) {
+    int visible = 0;
+    for (int i = 0; i < s->jobs->count; i++)
+        if (ui_job_visible(s, &s->jobs->items[i])) visible++;
+
+    if (visible == 0) {
+        const char *title, *desc, *icon;
+        queue_empty_text(s, &title, &desc, &icon);
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = tok::space_6,
+                   .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+            cui_empty_state(ui, title, .icon = icon, .description = desc);
+        }
+        return;
+    }
+
     cui_scroll(ui, .id = "queue-list", .width = CUI_FILL, .height = CUI_FILL,
                .gap = 0, .fade_edges = true) {
         cui_column(ui, .width = CUI_FILL, .pad_x = tok::space_2, .gap = 0) {
