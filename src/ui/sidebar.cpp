@@ -7,6 +7,7 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "job_presentation.h"
+#include "platform/mac_theme.h"
 #include "tokens.h"
 
 namespace tok = ui_tokens;
@@ -90,20 +91,22 @@ static bool nav_item(cui_ctx *ui, const char *label, const char *icon,
 /**
  * \brief The sidebar: Library filters with semantic icon colors, Settings.
  *
- * An inset rounded panel with the window background around it. Clicks on the
- * filters update s->tab; Settings sets s->settings.want_open for the next frame.
+ * Full-bleed split-view sidebar that extends behind the macOS traffic lights,
+ * reserving the transparent title bar band at the top when present.
  */
 void ui_sidebar(cui_ctx *ui, app_ui *s) {
     char counts[DL_FILTER_COUNT][16];
     for (int f = 0; f < DL_FILTER_COUNT; f++) filter_count(s, f, counts[f], sizeof counts[f]);
 
-    cui_column(ui, .width = CUI_PX(tok::sidebar_width), .height = CUI_FILL,
-               .min_width = tok::sidebar_width,
-               .pad = tok::space_3, .gap = tok::space_1,
-               .bg = CUI_COLOR_SURFACE_MUTED,
-               .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
-               .radius = tok::radius_lg,
-               .elevation = CUI_ELEVATION_RAISED) {
+    float titlebar_h = mac_theme_titlebar_height();
+    float pad_top = titlebar_h > 0.0f ? titlebar_h : tok::space_3;
+    float width = s->sidebar_width > 0.0f ? s->sidebar_width : tok::sidebar_width;
+
+    cui_column(ui, .width = CUI_PX(width), .height = CUI_FILL,
+               .min_width = tok::sidebar_min_width,
+               .pad_x = tok::space_3, .pad_top = pad_top, .pad_bottom = tok::space_3,
+               .gap = tok::space_1,
+               .bg = CUI_COLOR_SURFACE_MUTED) {
         cui_nav_section(ui, "Library");
         for (int f = 0; f < DL_FILTER_COUNT; f++) {
             cui_color icon_color = s->tab == f ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_MUTED;

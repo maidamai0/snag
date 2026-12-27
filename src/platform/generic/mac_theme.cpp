@@ -22,3 +22,18 @@ cui_color mac_theme_window_bg(bool dark) {
  * \brief No-op on platforms without AppKit.
  */
 void mac_theme_sync(cui_ctx *ui, int mode) { (void)ui; (void)mode; }
+
+/**
+ * \brief No overlapping transparent title bar on platforms without AppKit.
+ */
+float mac_theme_titlebar_height() { return 0.0f; }
+
+/**
+ * \brief No native toolbar sidebar button on platforms without AppKit.
+ */
+bool mac_theme_consume_sidebar_toggle() { return false; }
+
+/**
+ * \brief No overlapping title bar controls on platforms without AppKit.
+ */
+void mac_theme_set_titlebar_controls_rect(cui_rect r) { (void)r; }

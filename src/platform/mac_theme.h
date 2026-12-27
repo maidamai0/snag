@@ -31,3 +31,25 @@ cui_color mac_theme_window_bg(bool dark);
  */
 void mac_theme_sync(cui_ctx *ui, int mode);
 
+/**
+ * \brief Height of the transparent native title bar overlapping the top of
+ *        the content view, in logical points.
+ *
+ * Non-zero on macOS in windowed mode (traffic lights and drag region live in
+ * this top band); 0 in macOS fullscreen and on platforms with a separate
+ * system title bar.
+ */
+float mac_theme_titlebar_height();
+
+/**
+ * \brief Returns true once when the native macOS toolbar sidebar button was clicked.
+ */
+bool mac_theme_consume_sidebar_toggle();
+
+/**
+ * \brief Register the interactive controls rectangle inside the macOS title bar
+ *        band (in logical content-view points) so clicks there reach CUI while
+ *        empty title bar space still drags the window.
+ */
+void mac_theme_set_titlebar_controls_rect(cui_rect r);
+

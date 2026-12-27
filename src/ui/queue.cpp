@@ -10,6 +10,7 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "job_presentation.h"
+#include "platform/mac_theme.h"
 #include "tokens.h"
 #include "widgets.h"
 
@@ -308,34 +309,48 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index) {
 
 
 /**
- * \brief Queue header: total speed, search, bulk actions and Add download.
+ * \brief Live total download speed gauge and tabular rate readout.
+ */
+void ui_speed_readout(cui_ctx *ui, const app_ui *s) {
+    double speed = total_speed(s);
+    gauge_data gd = { CUI_COLOR_ACCENT };
+    char speed_text[32];
+    snprintf(speed_text, sizeof speed_text, "%.1f MB/s", speed / 1e6);
+    cui_row(ui, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
+        cui_canvas(ui, "total-speed-gauge", CUI_PX(16), CUI_PX(16),
+                   paint_gauge, &gd, sizeof gd);
+        cui_text(ui, speed_text, .size = 13, .color = CUI_COLOR_TEXT_SECONDARY,
+                 .nowrap = true, .tabular = true);
+    }
+}
+
+/**
+ * \brief Search box, bulk queue actions, and Add download primary button.
+ */
+void ui_queue_actions(cui_ctx *ui, app_ui *s) {
+    cui_search(ui, "queue-search", s->search, sizeof s->search,
+               .placeholder = "Search downloads…",
+               .size = CUI_SIZE_SM, .width = CUI_PX(200));
+    if (cui_button(ui, "Pause all", .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM))
+        s->wants.pause_all = true;
+    if (cui_button(ui, "Clear finished", .variant = CUI_BUTTON_GHOST,
+                   .size = CUI_SIZE_SM))
+        s->wants.clear_finished = true;
+    if (cui_button(ui, "Add download", .variant = CUI_BUTTON_PRIMARY,
+                   .size = CUI_SIZE_SM, .icon = CUI_ICON_PLUS, .tooltip = "Add download",
+                   .shortcut = "⌘N"))
+        s->add.open = true;
+}
+
+/**
+ * \brief Queue header shown when there is no overlapping macOS unified title bar.
  */
 static void queue_header(cui_ctx *ui, app_ui *s) {
     cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_4, .pad_y = tok::space_3,
             .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
-        double speed = total_speed(s);
-        gauge_data gd = { CUI_COLOR_ACCENT };
-        char speed_text[32];
-        snprintf(speed_text, sizeof speed_text, "%.1f MB/s", speed / 1e6);
-        cui_row(ui, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
-            cui_canvas(ui, "total-speed-gauge", CUI_PX(16), CUI_PX(16),
-                       paint_gauge, &gd, sizeof gd);
-            cui_text(ui, speed_text, .size = 13, .color = CUI_COLOR_TEXT_SECONDARY,
-                     .nowrap = true, .tabular = true);
-        }
+        ui_speed_readout(ui, s);
         cui_spacer(ui);
-        cui_search(ui, "queue-search", s->search, sizeof s->search,
-                   .placeholder = "Search downloads…",
-                   .size = CUI_SIZE_SM, .width = CUI_PX(200));
-        if (cui_button(ui, "Pause all", .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM))
-            s->wants.pause_all = true;
-        if (cui_button(ui, "Clear finished", .variant = CUI_BUTTON_GHOST,
-                       .size = CUI_SIZE_SM))
-            s->wants.clear_finished = true;
-        if (cui_button(ui, "Add download", .variant = CUI_BUTTON_PRIMARY,
-                       .size = CUI_SIZE_SM, .icon = CUI_ICON_PLUS, .tooltip = "Add download",
-                       .shortcut = "⌘N"))
-            s->add.open = true;
+        ui_queue_actions(ui, s);
     }
 }
 
@@ -428,8 +443,7 @@ void ui_queue(cui_ctx *ui, app_ui *s) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL,
                .min_width = tok::queue_min_width, .min_height = 420,
                .pad = 0, .clip = true) {
-        queue_header(ui, s);
-        cui_separator(ui);
+        if (mac_theme_titlebar_height() <= 0.0f) queue_header(ui, s);
         queue_list(ui, s);
     }
 }

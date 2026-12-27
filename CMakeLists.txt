@@ -80,6 +80,7 @@ target_link_libraries(dlmanager PRIVATE dlcore cui::cui)
 cui_app_target(dlmanager)
 
 if(APPLE)
+    set_source_files_properties(src/platform/macos/mac_theme.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
     set_source_files_properties(assets/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_source_files_properties(assets/macos/Assets.car PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(dlmanager PRIVATE assets/macos/AppIcon.icns assets/macos/Assets.car)

@@ -91,6 +91,9 @@ typedef struct {
     int selected;
     unsigned seen_done;         /**< last done_count the toast has already shown */
     int theme_mode;             /**< theme currently applied: 0 light, 1 dark, 2 system */
+    float sidebar_width;        /**< current sidebar width in logical points */
+    bool sidebar_collapsed;     /**< true when the sidebar is hidden */
+    bool sidebar_dragging;      /**< true while dragging the sidebar resize edge */
     char search[128];
     ui_add_state add;
     ui_settings_state settings;
@@ -131,6 +134,19 @@ void ui_sidebar(cui_ctx *ui, app_ui *s);
  * the want_* fields; the panel never calls the manager itself.
  */
 void ui_queue(cui_ctx *ui, app_ui *s);
+
+/**
+ * \brief Draw the compact live speed gauge and rate text.
+ *
+ * Non-interactive, so it can live in the macOS unified title bar band or in
+ * the queue header when there is no overlapping title bar.
+ */
+void ui_speed_readout(cui_ctx *ui, const app_ui *s);
+
+/**
+ * \brief Draw the search field, Pause all, Clear finished, and Add download controls.
+ */
+void ui_queue_actions(cui_ctx *ui, app_ui *s);
 
 /**
  * \brief Draw the detail pane for s->selected, with thumbnail and log.

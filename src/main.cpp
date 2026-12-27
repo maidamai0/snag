@@ -12,9 +12,11 @@
 
 #include "deps.h"
 #include "jobs.h"
+#include "platform/mac_theme.h"
 #include "platform/platform.h"
 #include "ui/ui.h"
 #include "ui/cui_cpp.h"
+#include "ui/job_presentation.h"
 #include "ui/tokens.h"
 
 /**
@@ -80,23 +82,97 @@ static bool thumb_pending(const job_list *view) {
 }
 
 /**
- * \brief Draw one frame: sidebar, queue and detail. Toasts on completion.
+ * \brief Paint state for the sidebar resize handle.
+ */
+typedef struct { bool active; } splitter_paint;
+
+/**
+ * \brief Draw the 1 px sidebar border, or a 2 px accent line while hovered/dragging.
+ */
+static void paint_sidebar_splitter(cui_ctx *ui, cui_rect r, void *user) {
+    splitter_paint *p = static_cast<splitter_paint *>(user);
+    if (p->active) {
+        cui_color acc = cui_token_color(ui, CUI_TOKEN_ACCENT);
+        acc.a = 140;
+        cui_draw_rect(ui, cui_rect{ r.x, r.y, 2, r.h }, CUI_CORNERS(0), acc);
+    } else {
+        cui_draw_rect(ui, cui_rect{ r.x, r.y, 1, r.h }, CUI_CORNERS(0),
+                      cui_token_color(ui, CUI_TOKEN_BORDER_SUBTLE));
+    }
+}
+
+/**
+ * \brief Draggable right edge of the sidebar, clamped to [min, max] width.
+ */
+static void sidebar_splitter(cui_ctx *ui, app_ui *s) {
+    namespace tok = ui_tokens;
+    bool *hover = static_cast<bool *>(
+        cui_state(ui, cui_make_id(ui, "sidebar-split-hover"), sizeof(bool)));
+    splitter_paint sp = { *hover || s->sidebar_dragging };
+    cui_canvas_result res = cui_canvas(ui, "sidebar-splitter", CUI_PX(5), CUI_FILL,
+                                       paint_sidebar_splitter, &sp, sizeof sp);
+    *hover = res.hovered;
+    if (res.pressed) s->sidebar_dragging = true;
+    if (s->sidebar_dragging) {
+        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
+            s->sidebar_dragging = false;
+        } else {
+            float w = cui_mouse_pos(ui).x;
+            if (w < tok::sidebar_min_width) w = tok::sidebar_min_width;
+            if (w > tok::sidebar_max_width) w = tok::sidebar_max_width;
+            s->sidebar_width = w;
+        }
+    }
+    if (res.hovered || s->sidebar_dragging) cui_set_cursor(ui, CUI_CURSOR_RESIZE_EW);
+}
+
+/**
+ * \brief Draw one frame: collapsible/resizable sidebar, unified header, queue and detail.
  */
 static void draw_frame(cui_ctx *ui, app_ui *s) {
     namespace tok = ui_tokens;
-    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = tok::space_4,
-            .gap = tok::space_4, .bg = CUI_COLOR_BACKGROUND) {
-        ui_sidebar(ui, s);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0,
-                .align = CUI_ALIGN_STRETCH, .bg = CUI_COLOR_SURFACE,
-                .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
-                .radius = tok::radius_lg,
-                .elevation = CUI_ELEVATION_RAISED, .clip = true) {
-            ui_queue(ui, s);
-            if (ui_detail_visible(s)) {
-                cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL,
-                        .bg = CUI_COLOR_BORDER_SUBTLE);
-                ui_detail(ui, s);
+    if (mac_theme_consume_sidebar_toggle()) s->sidebar_collapsed = !s->sidebar_collapsed;
+    float titlebar_h = mac_theme_titlebar_height();
+
+    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 0,
+            .gap = 0, .align = CUI_ALIGN_STRETCH, .bg = CUI_COLOR_SURFACE) {
+        if (!s->sidebar_collapsed) {
+            ui_sidebar(ui, s);
+            sidebar_splitter(ui, s);
+        }
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0,
+                   .bg = CUI_COLOR_SURFACE) {
+            if (titlebar_h > 0.0f) {
+                float pad_left = s->sidebar_collapsed ? 128.0f : tok::space_4;
+                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(titlebar_h),
+                        .pad_right = tok::space_4, .pad_left = pad_left,
+                        .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
+                    cui_text(ui, ui_filter_label(s->tab),
+                             .font = CUI_FONT_MEDIUM, .size = 15,
+                             .color = CUI_COLOR_FOREGROUND, .nowrap = true);
+                    cui_spacer(ui);
+                    cui_row(ui, .id = "titlebar-controls", .gap = tok::space_3,
+                            .align = CUI_ALIGN_CENTER) {
+                        ui_queue_actions(ui, s);
+                    }
+                    cui_box(ui, .width = CUI_PX(tok::space_2));
+                    ui_speed_readout(ui, s);
+                }
+                bool modal_open = s->add.open || s->settings.open || s->setup.open;
+                cui_rect cr = modal_open ? cui_rect{ 0, 0, 0, 0 }
+                                         : cui_get_rect(ui, cui_make_id(ui, "titlebar-controls"));
+                mac_theme_set_titlebar_controls_rect(cr);
+            } else {
+                mac_theme_set_titlebar_controls_rect(cui_rect{ 0, 0, 0, 0 });
+            }
+            cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0,
+                    .align = CUI_ALIGN_STRETCH) {
+                ui_queue(ui, s);
+                if (ui_detail_visible(s)) {
+                    cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL,
+                            .bg = CUI_COLOR_BORDER_SUBTLE);
+                    ui_detail(ui, s);
+                }
             }
         }
     }
@@ -129,6 +205,8 @@ static void handle_shortcuts(cui_ctx *ui, app_ui *s) {
         s->add.open = true;
     }
     if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_P)) s->wants.pause_all = true;
+    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_BACKSLASH))
+        s->sidebar_collapsed = !s->sidebar_collapsed;
 }
 
 /**
@@ -348,6 +426,7 @@ int main(int argc, char **argv) {
     state.wants.pause = state.wants.resume = state.wants.retry = state.wants.cancel = -1;
     state.wants.reveal = -1;
     state.theme_mode = -1;
+    state.sidebar_width = ui_tokens::sidebar_width;
     deps_check(&state.setup.tools);
     state.setup.open = state.setup.tools.missing > 0;
     jobs_init();
@@ -360,8 +439,8 @@ int main(int argc, char **argv) {
     desc.title = "Snag";
     desc.width = 1440;
     desc.height = 820;
-    /* 16 pad + 224 sidebar + 16 gap + 700 list + 1 divider + 356 detail + 16 pad */
-    desc.min_width = 1328;
+    /* 224 sidebar + 1 divider + 700 list + 1 divider + 356 detail */
+    desc.min_width = 1282;
     desc.min_height = 452;
     desc.theme = CUI_THEME_DARK;
     desc.accent = CUI_ACCENT_BLUE;

@@ -26,6 +26,8 @@ inline constexpr float radius_xl = 20;
 inline constexpr float radius_pill = 9999;
 
 inline constexpr float sidebar_width = 224;
+inline constexpr float sidebar_min_width = 180;
+inline constexpr float sidebar_max_width = 320;
 inline constexpr float detail_width = 356;
 inline constexpr float queue_min_width = 700;
 
