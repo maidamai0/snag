@@ -6,6 +6,7 @@
 
 #include "ui.h"
 #include "cui_cpp.h"
+#include "job_presentation.h"
 
 /**
  * \brief True when a job state passes a sidebar filter.
@@ -86,20 +87,9 @@ static bool nav_item(cui_ctx *ui, const char *label, const char *icon,
  * \brief The sidebar: Library filters with semantic icon colors, Settings.
  *
  * An inset rounded panel with the window background around it. Clicks on the
- * filters update s->tab; Settings sets s->want_settings for the next frame.
+ * filters update s->tab; Settings sets s->settings.want_open for the next frame.
  */
 void ui_sidebar(cui_ctx *ui, app_ui *s) {
-    static const char *icons[DL_FILTER_COUNT] = {
-        CUI_ICON_DOWNLOAD, CUI_ICON_DOWNLOAD, CUI_ICON_CLOCK,
-        CUI_ICON_PAUSE, CUI_ICON_CIRCLE_CHECK, CUI_ICON_CIRCLE_ALERT,
-    };
-    static const char *labels[DL_FILTER_COUNT] = {
-        "All downloads", "Downloading", "Queued", "Paused", "Done", "Failed",
-    };
-    static const cui_color colors[DL_FILTER_COUNT] = {
-        CUI_COLOR_ACCENT, CUI_COLOR_ACCENT, CUI_COLOR_TEXT_MUTED,
-        CUI_COLOR_WARNING, CUI_COLOR_SUCCESS, CUI_COLOR_DANGER,
-    };
     char counts[DL_FILTER_COUNT][16];
     for (int f = 0; f < DL_FILTER_COUNT; f++) filter_count(s, f, counts[f], sizeof counts[f]);
 
@@ -109,21 +99,22 @@ void ui_sidebar(cui_ctx *ui, app_ui *s) {
                .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1, .radius = 12, .elevation = CUI_ELEVATION_RAISED) {
         cui_nav_section(ui, "Library");
         for (int f = 0; f < DL_FILTER_COUNT; f++) {
-            if (nav_item(ui, labels[f], icons[f], counts[f], colors[f], s->tab == f))
+            if (nav_item(ui, ui_filter_label(f), ui_filter_icon(f), counts[f],
+                         ui_filter_color(f), s->tab == f))
                 s->tab = f;
         }
 
         cui_spacer(ui);
         cui_separator(ui);
-        if (s->tools.missing > 0) {
+        if (s->setup.tools.missing > 0) {
             char badge[16];
-            snprintf(badge, sizeof badge, "%d", s->tools.missing);
+            snprintf(badge, sizeof badge, "%d", s->setup.tools.missing);
             if (nav_item(ui, "Setup", CUI_ICON_CIRCLE_ALERT, badge,
                          CUI_COLOR_WARNING, false))
-                s->want_setup = true;
+                s->setup.want_open = true;
         }
         if (nav_item(ui, "Settings", CUI_ICON_SETTINGS, NULL,
                      CUI_COLOR_TEXT_MUTED, false))
-            s->want_settings = true;
+            s->settings.want_open = true;
     }
 }

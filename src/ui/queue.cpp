@@ -9,6 +9,7 @@
 
 #include "ui.h"
 #include "cui_cpp.h"
+#include "job_presentation.h"
 
 /**
  * \brief Case-insensitive substring test.
@@ -90,68 +91,36 @@ static void paint_gauge(cui_ctx *ui, cui_rect r, void *user) {
 
 
 /**
+ * \brief Short line under the progress bar, chosen from the job state.
+ */
+static void progress_text(const job *j, char *line, size_t cap) {
+    if (j->state == JOB_DOWNLOADING && j->size_bytes > 0 && j->eta_seconds >= 0)
+        snprintf(line, cap, "%d%% · %d:%02d left",
+                 (int)(j->progress * 100), j->eta_seconds / 60, j->eta_seconds % 60);
+    else if (j->state == JOB_DOWNLOADING && j->size_bytes > 0)
+        snprintf(line, cap, "%d%%", (int)(j->progress * 100));
+    else if (j->state == JOB_DOWNLOADING)
+        snprintf(line, cap, "%.1f MB", j->done_bytes / 1e6);
+    else if (j->state == JOB_DONE)
+        snprintf(line, cap, "100%% · done");
+    else
+        snprintf(line, cap, "— MB/s");
+}
+
+/**
  * \brief Progress cell: a bar plus a line of text under it.
  */
 static void progress_cell(cui_ctx *ui, const job *j) {
     char line[64];
-    cui_tone tone = CUI_TONE_ACCENT;
-    bool spinner = false;
-    switch (j->state) {
-    case JOB_DOWNLOADING: tone = CUI_TONE_ACCENT; break;
-    case JOB_MERGING: tone = CUI_TONE_WARNING; spinner = true; break;
-    case JOB_PAUSED: tone = CUI_TONE_NEUTRAL; break;
-    case JOB_DONE: tone = CUI_TONE_SUCCESS; break;
-    case JOB_FAILED: tone = CUI_TONE_DANGER; break;
-    case JOB_QUEUED: tone = CUI_TONE_NEUTRAL; break;
-    }
-
-    if (j->state == JOB_DOWNLOADING && j->size_bytes > 0 && j->eta_seconds >= 0)
-        snprintf(line, sizeof line, "%d%% · %d:%02d left",
-                 (int)(j->progress * 100), j->eta_seconds / 60, j->eta_seconds % 60);
-    else if (j->state == JOB_DOWNLOADING && j->size_bytes > 0)
-        snprintf(line, sizeof line, "%d%%", (int)(j->progress * 100));
-    else if (j->state == JOB_DOWNLOADING)
-        snprintf(line, sizeof line, "%.1f MB", j->done_bytes / 1e6);
-    else if (j->state == JOB_DONE)
-        snprintf(line, sizeof line, "100%% · done");
-    else
-        snprintf(line, sizeof line, "— MB/s");
-
+    progress_text(j, line, sizeof line);
     /* no total size yet: a moving bar reads better than an empty one */
-    bool moving = spinner || (j->state == JOB_DOWNLOADING && j->size_bytes <= 0);
+    bool moving = j->state == JOB_MERGING ||
+                  (j->state == JOB_DOWNLOADING && j->size_bytes <= 0);
 
     cui_column(ui, .width = CUI_FILL, .gap = 4) {
         cui_progress(ui, j->progress,
-                     .indeterminate = moving, .tone = tone, .height = 5);
+                     .indeterminate = moving, .tone = ui_job_tone(j->state), .height = 5);
         cui_text(ui, line, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
-    }
-}
-
-/**
- * \brief Leading glyph for a state.
- */
-static const char *state_icon(job_state st) {
-    switch (st) {
-    case JOB_DOWNLOADING: return CUI_ICON_DOWNLOAD;
-    case JOB_MERGING: return CUI_ICON_LOADER_CIRCLE;
-    case JOB_PAUSED: return CUI_ICON_PAUSE;
-    case JOB_DONE: return CUI_ICON_CIRCLE_CHECK;
-    case JOB_FAILED: return CUI_ICON_CIRCLE_ALERT;
-    default: return CUI_ICON_CIRCLE;
-    }
-}
-
-/**
- * \brief Semantic icon color, same mapping as the sidebar filters.
- */
-static cui_color state_color(job_state st) {
-    switch (st) {
-    case JOB_DOWNLOADING: return CUI_COLOR_ACCENT;
-    case JOB_MERGING: return CUI_COLOR_WARNING;
-    case JOB_PAUSED: return CUI_COLOR_WARNING;
-    case JOB_DONE: return CUI_COLOR_SUCCESS;
-    case JOB_FAILED: return CUI_COLOR_DANGER;
-    default: return CUI_COLOR_TEXT_MUTED;
     }
 }
 
@@ -159,15 +128,7 @@ static cui_color state_color(job_state st) {
  * \brief Status badge for one job.
  */
 static void status_cell(cui_ctx *ui, const job *j) {
-    cui_tone tone = CUI_TONE_NEUTRAL;
-    switch (j->state) {
-    case JOB_DOWNLOADING: tone = CUI_TONE_ACCENT; break;
-    case JOB_MERGING: tone = CUI_TONE_WARNING; break;
-    case JOB_DONE: tone = CUI_TONE_SUCCESS; break;
-    case JOB_FAILED: tone = CUI_TONE_DANGER; break;
-    default: tone = CUI_TONE_NEUTRAL; break;
-    }
-    cui_badge(ui, job_state_label(j->state), .tone = tone, .dot = true);
+    cui_badge(ui, job_state_label(j->state), .tone = ui_job_tone(j->state), .dot = true);
 }
 
 
@@ -201,28 +162,28 @@ static void quick_action(cui_ctx *ui, app_ui *s, const job *j, int index) {
     case JOB_MERGING:
         if (cui_icon_button(ui, CUI_ICON_PAUSE, .variant = CUI_BUTTON_GHOST,
                             .size = CUI_SIZE_SM, .tooltip = "Pause"))
-            s->want_pause = index;
+            s->wants.pause = index;
         break;
     case JOB_PAUSED:
         if (cui_icon_button(ui, CUI_ICON_PLAY, .variant = CUI_BUTTON_GHOST,
                             .size = CUI_SIZE_SM, .tooltip = "Resume"))
-            s->want_resume = index;
+            s->wants.resume = index;
         break;
     case JOB_FAILED:
         if (cui_icon_button(ui, CUI_ICON_REFRESH_CW, .variant = CUI_BUTTON_GHOST,
                             .size = CUI_SIZE_SM, .tooltip = "Retry"))
-            s->want_retry = index;
+            s->wants.retry = index;
         break;
     case JOB_DONE:
         if (cui_icon_button(ui, CUI_ICON_FOLDER_OPEN, .variant = CUI_BUTTON_GHOST,
                             .size = CUI_SIZE_SM, .tooltip = "Open folder"))
-            s->want_open = index;
+            s->wants.reveal = index;
         break;
     case JOB_QUEUED:
         if (cui_icon_button(ui, CUI_ICON_X, .variant = CUI_BUTTON_GHOST,
                             .size = CUI_SIZE_SM, .tooltip = "Remove from queue",
                             .color = CUI_COLOR_DANGER))
-            s->want_cancel = index;
+            s->wants.cancel = index;
         break;
     }
 }
@@ -241,16 +202,16 @@ static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
                  .placement = CUI_PLACE_BOTTOM_END, .icon_only = true) {
             if (j->state == JOB_DOWNLOADING || j->state == JOB_MERGING) {
                 if (cui_menu_item(ui, "Pause", .icon = CUI_ICON_PAUSE))
-                    s->want_pause = index;
+                    s->wants.pause = index;
             } else if (j->state == JOB_PAUSED) {
                 if (cui_menu_item(ui, "Resume", .icon = CUI_ICON_PLAY))
-                    s->want_resume = index;
+                    s->wants.resume = index;
             } else if (j->state == JOB_FAILED) {
                 if (cui_menu_item(ui, "Retry", .icon = CUI_ICON_REFRESH_CW))
-                    s->want_retry = index;
+                    s->wants.retry = index;
             }
             if (cui_menu_item(ui, "Open folder", .icon = CUI_ICON_FOLDER_OPEN))
-                s->want_open = index;
+                s->wants.reveal = index;
             if (cui_menu_item(ui, "Copy link", .icon = CUI_ICON_COPY)) {
                 cui_set_clipboard_text(ui, j->url);
                 cui_toast(ui, "Link copied", .tone = CUI_TONE_SUCCESS);
@@ -260,7 +221,7 @@ static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
                                : (j->state == JOB_DONE || j->state == JOB_FAILED)
                                      ? "Remove from list" : "Cancel and delete part";
             if (cui_menu_item(ui, remove, .icon = CUI_ICON_TRASH_2, .danger = true))
-                s->want_cancel = index;
+                s->wants.cancel = index;
         }
     }
 }
@@ -287,6 +248,40 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 /**
+ * \brief State icon, title and source line of a row.
+ */
+static void row_identity(cui_ctx *ui, const job *j) {
+    cui_box(ui, .width = CUI_PX(24), .align = CUI_ALIGN_CENTER) {
+        cui_icon(ui, ui_job_icon(j->state), 16, ui_job_color(j->state));
+    }
+    cui_column(ui, .width = CUI_FILL, .gap = 0, .justify = CUI_JUSTIFY_CENTER) {
+        cui_text(ui, j->title, .nowrap = true);
+        if (j->source[0])
+            cui_text(ui, j->source, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
+    }
+}
+
+/**
+ * \brief Progress, size, speed and status cells of a row.
+ */
+static void row_metrics(cui_ctx *ui, const job *j) {
+    cui_box(ui, .width = CUI_PX(140)) { progress_cell(ui, j); }
+
+    char buf[32];
+    fmt_size(buf, sizeof buf, j->size_bytes);
+    cui_text(ui, buf,
+             .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true,
+             .tabular = true, .width = CUI_PX(68));
+
+    fmt_speed(buf, sizeof buf, j->state == JOB_DOWNLOADING ? j->speed : 0);
+    cui_text(ui, buf,
+             .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true,
+             .tabular = true, .width = CUI_PX(74));
+
+    cui_box(ui, .width = CUI_PX(104), .align = CUI_ALIGN_START) { status_cell(ui, j); }
+}
+
+/**
  * \brief One row of the list: icon, name, progress, size, speed, status, actions.
  */
 static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) {
@@ -301,29 +296,8 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) 
 
         cui_row(ui, .width = CUI_FILL, .pad_x = 8, .pad_y = 8, .gap = 10,
                 .align = CUI_ALIGN_CENTER) {
-            cui_box(ui, .width = CUI_PX(24), .align = CUI_ALIGN_CENTER) {
-                cui_icon(ui, state_icon(j->state), 16, state_color(j->state));
-            }
-
-            cui_column(ui, .width = CUI_FILL, .gap = 0, .justify = CUI_JUSTIFY_CENTER) {
-                cui_text(ui, j->title, .nowrap = true);
-                if (j->source[0])
-                    cui_text(ui, j->source, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
-            }
-
-            cui_box(ui, .width = CUI_PX(140)) { progress_cell(ui, j); }
-
-            char buf[32];
-            fmt_size(buf, sizeof buf, j->size_bytes);
-            cui_text(ui, buf,
-                     .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true, .tabular = true, .width = CUI_PX(68));
-
-            fmt_speed(buf, sizeof buf, j->state == JOB_DOWNLOADING ? j->speed : 0);
-            cui_text(ui, buf,
-                     .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true, .tabular = true, .width = CUI_PX(74));
-
-            cui_box(ui, .width = CUI_PX(104), .align = CUI_ALIGN_START) { status_cell(ui, j); }
-
+            row_identity(ui, j);
+            row_metrics(ui, j);
             cui_box(ui, .width = CUI_PX(72)) { row_actions(ui, s, j, index); }
         }
     }
@@ -332,50 +306,64 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index, bool last) 
 
 
 /**
+ * \brief Queue header: total speed, search, bulk actions and Add download.
+ */
+static void queue_header(cui_ctx *ui, app_ui *s) {
+    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 12, .gap = 10,
+            .align = CUI_ALIGN_CENTER) {
+        double speed = total_speed(s);
+        gauge_data gd = { speed_gauge_color(speed) };
+        cui_row(ui, .gap = 7, .align = CUI_ALIGN_CENTER) {
+            cui_canvas(ui, "total-speed-gauge", CUI_PX(17), CUI_PX(17),
+                       paint_gauge, &gd, sizeof gd);
+            cui_textf(ui, "%.1f MB/s", speed / 1e6);
+        }
+        cui_spacer(ui);
+        cui_search(ui, "queue-search", s->search, sizeof s->search,
+                   .placeholder = "Search downloads…",
+                   .size = CUI_SIZE_SM, .width = CUI_PX(190));
+        if (cui_button(ui, "Pause all", .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM))
+            s->wants.pause_all = true;
+        if (cui_button(ui, "Clear finished", .variant = CUI_BUTTON_GHOST,
+                       .size = CUI_SIZE_SM))
+            s->wants.clear_finished = true;
+        if (cui_button(ui, "Add download", .variant = CUI_BUTTON_PRIMARY,
+                       .size = CUI_SIZE_SM, .icon = CUI_ICON_PLUS, .tooltip = "Add download",
+                       .shortcut = "⌘N"))
+            s->add.open = true;
+    }
+}
+
+/**
+ * \brief Scrollable filtered job list.
+ */
+static void queue_list(cui_ctx *ui, app_ui *s) {
+    int last = -1;
+    for (int i = 0; i < s->jobs->count; i++)
+        if (row_visible(s, &s->jobs->items[i])) last = i;
+
+    cui_scroll(ui, .id = "queue-list", .width = CUI_FILL, .height = CUI_FILL,
+               .gap = 0, .fade_edges = true) {
+        cui_column(ui, .width = CUI_FILL, .pad_x = 8, .gap = 0) {
+            for (int i = 0; i < s->jobs->count; i++) {
+                const job *j = &s->jobs->items[i];
+                if (!row_visible(s, j)) continue;
+                job_row(ui, s, j, i, i == last);
+            }
+        }
+    }
+}
+
+/**
  * \brief The queue panel: header controls and the job list.
  */
 void ui_queue(cui_ctx *ui, app_ui *s) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .min_width = 700,
                .min_height = 420,
-               .pad = 0, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 14, .elevation = CUI_ELEVATION_RAISED, .clip = true) {
-        cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 12, .gap = 10,
-                .align = CUI_ALIGN_CENTER) {
-            double speed = total_speed(s);
-            gauge_data gd = { speed_gauge_color(speed) };
-            cui_row(ui, .gap = 7, .align = CUI_ALIGN_CENTER) {
-                cui_canvas(ui, "total-speed-gauge", CUI_PX(17), CUI_PX(17),
-                           paint_gauge, &gd, sizeof gd);
-                cui_textf(ui, "%.1f MB/s", speed / 1e6);
-            }
-            cui_spacer(ui);
-            cui_search(ui, "queue-search", s->search, sizeof s->search,
-                       .placeholder = "Search downloads…",
-                       .size = CUI_SIZE_SM, .width = CUI_PX(190));
-            if (cui_button(ui, "Pause all", .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM))
-                s->want_pause_all = true;
-            if (cui_button(ui, "Clear finished", .variant = CUI_BUTTON_GHOST,
-                           .size = CUI_SIZE_SM))
-                s->want_clear_finished = true;
-            if (cui_button(ui, "Add download", .variant = CUI_BUTTON_PRIMARY,
-                           .size = CUI_SIZE_SM, .icon = CUI_ICON_PLUS, .tooltip = "Add download",
-                           .shortcut = "⌘N"))
-                s->add_open = true;
-        }
+               .pad = 0, .bg = CUI_COLOR_SURFACE, .border = 1, .radius = 14,
+               .elevation = CUI_ELEVATION_RAISED, .clip = true) {
+        queue_header(ui, s);
         cui_separator(ui);
-
-        int last = -1;
-        for (int i = 0; i < s->jobs->count; i++)
-            if (row_visible(s, &s->jobs->items[i])) last = i;
-
-        cui_scroll(ui, .id = "queue-list", .width = CUI_FILL, .height = CUI_FILL,
-                   .gap = 0, .fade_edges = true) {
-            cui_column(ui, .width = CUI_FILL, .pad_x = 8, .gap = 0) {
-                for (int i = 0; i < s->jobs->count; i++) {
-                    const job *j = &s->jobs->items[i];
-                    if (!row_visible(s, j)) continue;
-                    job_row(ui, s, j, i, i == last);
-                }
-            }
-        }
+        queue_list(ui, s);
     }
 }

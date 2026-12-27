@@ -124,18 +124,18 @@ static void detail_actions(cui_ctx *ui, app_ui *s, const job *j) {
         bool running = j->state == JOB_DOWNLOADING || j->state == JOB_MERGING;
         if (running) {
             if (cui_button(ui, "Pause", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->want_pause = s->selected;
+                s->wants.pause = s->selected;
         } else if (j->state == JOB_PAUSED) {
             if (cui_button(ui, "Resume", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->want_resume = s->selected;
+                s->wants.resume = s->selected;
         } else if (j->state == JOB_FAILED) {
             if (cui_button(ui, "Retry", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM))
-                s->want_retry = s->selected;
+                s->wants.retry = s->selected;
         }
-        if (cui_button(ui, "Open folder", .size = CUI_SIZE_SM)) s->want_open = s->selected;
+        if (cui_button(ui, "Open folder", .size = CUI_SIZE_SM)) s->wants.reveal = s->selected;
         if (cui_button(ui, "Cancel", .variant = CUI_BUTTON_DANGER, .size = CUI_SIZE_SM,
                        .disabled = j->state == JOB_DONE || j->state == JOB_FAILED))
-            s->want_cancel = s->selected;
+            s->wants.cancel = s->selected;
     }
 }
 

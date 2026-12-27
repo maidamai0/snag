@@ -72,30 +72,30 @@ static void copy_all_commands(cui_ctx *ui, const dl_tool_status *st) {
 }
 
 /**
- * \brief Draw the setup dialog while s->setup_open is true.
+ * \brief Draw the setup dialog while s->setup.open is true.
  *
  * Shows each required tool with Found or Missing status. Missing tools get
  * the current platform's install command and a copy button. Check again
  * asks main to re-scan PATH; Later closes the dialog.
  */
 void ui_setup_dialog(cui_ctx *ui, app_ui *s) {
-    if (!s->setup_open) return;
+    if (!s->setup.open) return;
 
     char desc[160];
-    if (s->tools.missing == 1) {
+    if (s->setup.tools.missing == 1) {
         snprintf(desc, sizeof desc, "1 tool is missing on PATH. Install it, then check again.");
-    } else if (s->tools.missing > 1) {
+    } else if (s->setup.tools.missing > 1) {
         snprintf(desc, sizeof desc, "%d tools are missing on PATH. Install them, then check again.",
-                 s->tools.missing);
+                 s->setup.tools.missing);
     } else {
         snprintf(desc, sizeof desc, "All required tools are installed.");
     }
 
-    cui_dialog(ui, "Install missing tools", &s->setup_open,
+    cui_dialog(ui, "Install missing tools", &s->setup.open,
                .description = desc, .width = 560, .persistent = true) {
         cui_column(ui, .width = CUI_FILL, .gap = 10) {
-            for (int i = 0; i < s->tools.count; i++)
-                tool_card(ui, &s->tools.items[i]);
+            for (int i = 0; i < s->setup.tools.count; i++)
+                tool_card(ui, &s->setup.tools.items[i]);
             cui_box(ui, .width = CUI_FILL, .pad = 10,
                     .bg = CUI_COLOR_SURFACE_MUTED, .border_color = CUI_COLOR_BORDER_SUBTLE,
                     .border = 1, .radius = 10) {
@@ -104,12 +104,12 @@ void ui_setup_dialog(cui_ctx *ui, app_ui *s) {
             }
         }
         cui_dialog_footer(ui) {
-            if (cui_button(ui, "Later")) s->setup_open = false;
+            if (cui_button(ui, "Later")) s->setup.open = false;
             if (cui_button(ui, "Copy commands", .icon = CUI_ICON_COPY))
-                copy_all_commands(ui, &s->tools);
+                copy_all_commands(ui, &s->setup.tools);
             if (cui_button(ui, "Check again", .variant = CUI_BUTTON_PRIMARY,
                            .icon = CUI_ICON_REFRESH_CW))
-                s->want_check_tools = true;
+                s->setup.want_check = true;
         }
     }
 }

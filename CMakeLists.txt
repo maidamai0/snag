@@ -66,6 +66,7 @@ add_executable(dlmanager
     src/main.cpp
     src/ui/sidebar.cpp
     src/ui/addbar.cpp
+    src/ui/job_presentation.cpp
     src/ui/queue.cpp
     src/ui/detail.cpp
     src/ui/settings.cpp

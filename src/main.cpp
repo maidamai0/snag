@@ -18,7 +18,6 @@
 #include "ui/cui_cpp.h"
 
 /**
-/**
  * \brief Turn "~/x" into "$HOME/x" in buf and return the resulting path.
  *
  * \param p path that may start with "~"
@@ -112,16 +111,16 @@ static void handle_shortcuts(cui_ctx *ui, app_ui *s) {
     if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_V)) {
         const char *clip = cui_get_clipboard_text(ui);
         if (clip && (strncmp(clip, "http://", 7) == 0 || strncmp(clip, "https://", 8) == 0)) {
-            snprintf(s->url, sizeof s->url, "%s", clip);
-            trim(s->url);
-            s->add_open = true;
+            snprintf(s->add.url, sizeof s->add.url, "%s", clip);
+            trim(s->add.url);
+            s->add.open = true;
         }
     }
     if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_N)) {
-        s->url[0] = '\0';
-        s->add_open = true;
+        s->add.url[0] = '\0';
+        s->add.open = true;
     }
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_P)) s->want_pause_all = true;
+    if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_P)) s->wants.pause_all = true;
 }
 
 /**
@@ -204,10 +203,10 @@ static bool is_capture_page_url(const char *url) {
  * \brief Chosen probed format, or the Best available fallback.
  */
 static void selected_job_format(const app_ui *s, dl_format *out) {
-    if (s->probe_state == DL_PROBE_READY && s->probe_count > 0) {
-        int idx = s->format_idx;
-        if (idx < 0 || idx >= s->probe_count) idx = 0;
-        *out = s->probe_items[idx];
+    if (s->add.probe_state == DL_PROBE_READY && s->add.probe_count > 0) {
+        int idx = s->add.format_idx;
+        if (idx < 0 || idx >= s->add.probe_count) idx = 0;
+        *out = s->add.probe_items[idx];
         return;
     }
     jobs_best_format(out);
@@ -218,7 +217,7 @@ static void selected_job_format(const app_ui *s, dl_format *out) {
  */
 static void queue_job(cui_ctx *ui, app_ui *s, const dl_format *fmt, const char *url,
                       const char *referer, const char *ua, const char *title) {
-    const char *dir = s->folder_idx == 1 ? "~/Movies" : s->out_dir;
+    const char *dir = s->add.folder_idx == 1 ? "~/Movies" : s->settings.out_dir;
     int id = jobs_add_format(url, fmt, dir, referer, ua, title);
     if (id < 0) {
         cui_toast(ui, "Already in the queue", .tone = CUI_TONE_WARNING);
@@ -232,11 +231,11 @@ static void queue_job(cui_ctx *ui, app_ui *s, const dl_format *fmt, const char *
  */
 static void handle_wants(cui_ctx *ui, app_ui *s) {
     job_list *view = s->jobs;
-    if (s->want_add) {
-        s->want_add = false;
+    if (s->add.want_add) {
+        s->add.want_add = false;
         dl_format chosen{};
         selected_job_format(s, &chosen);
-        if (s->url[0] && is_capture_page_url(s->url)) {
+        if (s->add.url[0] && is_capture_page_url(s->add.url)) {
             if (!platform_capture_supported()) {
                 cui_toast(ui, "Paste the direct .m3u8 link on this platform",
                           .tone = CUI_TONE_WARNING);
@@ -244,55 +243,55 @@ static void handle_wants(cui_ctx *ui, app_ui *s) {
                 platform_capture_result cap{};
                 dl_format best;
                 jobs_best_format(&best);
-                if (platform_capture_m3u8(s->url, &cap))
+                if (platform_capture_m3u8(s->add.url, &cap))
                     queue_job(ui, s, &best, cap.url, cap.referer,
                               cap.user_agent, cap.title);
                 else
                     cui_toast(ui, "Page check cancelled or no video link found",
                               .tone = CUI_TONE_WARNING);
             }
-            s->url[0] = '\0';
-        } else if (s->url[0]) {
-            queue_job(ui, s, &chosen, s->url, NULL, NULL, NULL);
-            s->url[0] = '\0';
+            s->add.url[0] = '\0';
+        } else if (s->add.url[0]) {
+            queue_job(ui, s, &chosen, s->add.url, NULL, NULL, NULL);
+            s->add.url[0] = '\0';
         }
     }
-    if (s->want_save_settings) {
-        s->want_save_settings = false;
-        jobs_set_settings(&s->editing);
+    if (s->settings.want_save) {
+        s->settings.want_save = false;
+        jobs_set_settings(&s->settings.editing);
     }
-    if (s->want_setup) {
-        s->want_setup = false;
-        deps_check(&s->tools);
-        if (s->tools.missing > 0) s->setup_open = true;
+    if (s->setup.want_open) {
+        s->setup.want_open = false;
+        deps_check(&s->setup.tools);
+        if (s->setup.tools.missing > 0) s->setup.open = true;
         else cui_toast(ui, "All tools installed", .tone = CUI_TONE_SUCCESS);
     }
-    if (s->want_check_tools) {
-        s->want_check_tools = false;
-        deps_check(&s->tools);
-        if (s->tools.missing == 0) {
-            s->setup_open = false;
+    if (s->setup.want_check) {
+        s->setup.want_check = false;
+        deps_check(&s->setup.tools);
+        if (s->setup.tools.missing == 0) {
+            s->setup.open = false;
             cui_toast(ui, "All tools installed", .tone = CUI_TONE_SUCCESS);
         } else {
             cui_toast(ui, "Some tools are still missing", .tone = CUI_TONE_WARNING);
         }
     }
-    if (s->want_pause_all) jobs_pause_all();
-    if (s->want_clear_finished) jobs_clear_finished();
-    if (s->want_pause >= 0 && s->want_pause < view->count)
-        jobs_pause(view->items[s->want_pause].id);
-    if (s->want_resume >= 0 && s->want_resume < view->count)
-        jobs_resume(view->items[s->want_resume].id);
-    if (s->want_retry >= 0 && s->want_retry < view->count)
-        jobs_retry(view->items[s->want_retry].id);
-    if (s->want_cancel >= 0 && s->want_cancel < view->count)
-        jobs_cancel(view->items[s->want_cancel].id);
-    if (s->want_open >= 0 && s->want_open < view->count)
-        reveal_job(&view->items[s->want_open]);
+    if (s->wants.pause_all) jobs_pause_all();
+    if (s->wants.clear_finished) jobs_clear_finished();
+    if (s->wants.pause >= 0 && s->wants.pause < view->count)
+        jobs_pause(view->items[s->wants.pause].id);
+    if (s->wants.resume >= 0 && s->wants.resume < view->count)
+        jobs_resume(view->items[s->wants.resume].id);
+    if (s->wants.retry >= 0 && s->wants.retry < view->count)
+        jobs_retry(view->items[s->wants.retry].id);
+    if (s->wants.cancel >= 0 && s->wants.cancel < view->count)
+        jobs_cancel(view->items[s->wants.cancel].id);
+    if (s->wants.reveal >= 0 && s->wants.reveal < view->count)
+        reveal_job(&view->items[s->wants.reveal]);
 
-    s->want_pause_all = s->want_clear_finished = false;
-    s->want_pause = s->want_resume = s->want_retry = s->want_cancel = -1;
-    s->want_open = -1;
+    s->wants.pause_all = s->wants.clear_finished = false;
+    s->wants.pause = s->wants.resume = s->wants.retry = s->wants.cancel = -1;
+    s->wants.reveal = -1;
 }
 
 
@@ -321,30 +320,30 @@ static void frame(cui_ctx *ui, void *user) {
 
     jobs_snapshot(view);
     jobs_get_settings(&settings);
-    snprintf(s->out_dir, sizeof s->out_dir, "%s", settings.out_dir);
+    snprintf(s->settings.out_dir, sizeof s->settings.out_dir, "%s", settings.out_dir);
     apply_theme(ui, s, &settings);
 
-    if (s->want_settings) {
-        s->want_settings = false;
-        s->editing = settings;
-        s->settings_open = true;
+    if (s->settings.want_open) {
+        s->settings.want_open = false;
+        s->settings.editing = settings;
+        s->settings.open = true;
     }
 
     draw_frame(ui, s);
     ui_settings_dialog(ui, s);
     ui_setup_dialog(ui, s);
-    if (s->add_open && !s->add_was_open) s->add_seq++;
-    s->add_was_open = s->add_open;
+    if (s->add.open && !s->add.was_open) s->add.seq++;
+    s->add.was_open = s->add.open;
     ui_add_dialog(ui, s);
-    if (!s->settings_open && !s->add_open && !s->setup_open) handle_shortcuts(ui, s);
+    if (!s->settings.open && !s->add.open && !s->setup.open) handle_shortcuts(ui, s);
 
     handle_wants(ui, s);
-    if (!s->add_open && s->probe_gen) {
-        jobs_probe_cancel(s->probe_gen);
-        s->probe_gen = 0;
-        s->probe_state = DL_PROBE_IDLE;
-        s->probe_count = 0;
-        s->probe_url[0] = '\0';
+    if (!s->add.open && s->add.probe_gen) {
+        jobs_probe_cancel(s->add.probe_gen);
+        s->add.probe_gen = 0;
+        s->add.probe_state = DL_PROBE_IDLE;
+        s->add.probe_count = 0;
+        s->add.probe_url[0] = '\0';
     }
     wake_if_busy(ui, view);
 }
@@ -362,12 +361,12 @@ int main(int argc, char **argv) {
 
     state.jobs = &view;
     state.selected = 0;
-    state.folder_idx = 0;
-    state.want_pause = state.want_resume = state.want_retry = state.want_cancel = -1;
-    state.want_open = -1;
+    state.add.folder_idx = 0;
+    state.wants.pause = state.wants.resume = state.wants.retry = state.wants.cancel = -1;
+    state.wants.reveal = -1;
     state.theme_mode = -1;
-    deps_check(&state.tools);
-    state.setup_open = state.tools.missing > 0;
+    deps_check(&state.setup.tools);
+    state.setup.open = state.setup.tools.missing > 0;
     jobs_init();
     const char *limit = getenv("DL_LIMIT");   /* bytes/s, for manual testing */
     if (limit) jobs_set_limit(strtod(limit, NULL));

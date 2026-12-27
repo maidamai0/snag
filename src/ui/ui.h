@@ -25,54 +25,77 @@ enum {
 };
 
 /**
- * \brief Everything the window thread keeps between frames.
- *
- * Panels never call the manager directly for actions; they set the
- * want_* fields and main.c carries them out after drawing. Index fields
- * refer to the jobs snapshot drawn in the same frame.
+ * \brief Add download dialog state and its background format probe.
  */
 typedef struct {
-    job_list *jobs;         /**< read-only view for the frame */
     char url[512];
     int format_idx;
     int folder_idx;
-    int tab;                /**< DL_FILTER_* */
-    int selected;
-    unsigned seen_done;     /**< last done_count the toast has already shown */
-    int theme_mode;         /**< theme currently applied: 0 light, 1 dark, 2 system */
-    char search[128];
-
-    /* settings dialog */
-    bool want_settings;         /**< the gear was clicked; main opens the dialog */
-    bool settings_open;         /**< the dialog is being drawn */
-    bool want_save_settings;
-    dl_settings editing;        /**< the dialog's working copy */
-    char out_dir[DL_SETTINGS_OUT_DIR];  /**< current settings, mirrored each frame */
-
-    /* setup dialog for missing external tools */
-    dl_tool_status tools;       /**< last dependency scan */
-    bool setup_open;            /**< the setup dialog is being drawn */
-    bool want_setup;            /**< sidebar asked to re-scan and open the dialog */
-    bool want_check_tools;      /**< Check again was clicked */
-
-    /* add dialog */
-    bool add_open;              /**< the add dialog is being drawn */
-    bool add_was_open;          /**< add_open in the previous frame */
-    unsigned add_seq;           /**< open counter: fresh input id so autofocus runs */
+    bool open;                  /**< the dialog is being drawn */
+    bool was_open;              /**< open in the previous frame */
+    unsigned seq;               /**< open counter: fresh input id so autofocus runs */
     bool want_add;              /**< the dialog was submitted */
     char probe_url[512];        /**< URL the active probe was started for */
     unsigned probe_gen;         /**< nonzero while a format probe owns the slot */
     dl_probe_state probe_state; /**< probe state copied from the manager */
     int probe_count;            /**< entries in probe_items */
     dl_format probe_items[DL_PROBE_MAX_FORMATS]; /**< probed format choices */
+} ui_add_state;
 
-    bool want_pause_all;
-    bool want_clear_finished;
-    int want_open;          /**< job index to reveal, or -1 */
-    int want_pause;         /**< job index, or -1 */
-    int want_resume;
-    int want_retry;
-    int want_cancel;
+/**
+ * \brief Settings dialog state and the settings mirrored from the manager.
+ */
+typedef struct {
+    bool open;                  /**< the dialog is being drawn */
+    bool want_open;             /**< the gear was clicked; main opens the dialog */
+    bool want_save;             /**< Save was clicked */
+    dl_settings editing;        /**< the dialog's working copy */
+    char out_dir[DL_SETTINGS_OUT_DIR]; /**< current settings, mirrored each frame */
+} ui_settings_state;
+
+/**
+ * \brief Setup dialog state and the last external tool scan.
+ */
+typedef struct {
+    dl_tool_status tools;       /**< last dependency scan */
+    bool open;                  /**< the setup dialog is being drawn */
+    bool want_open;             /**< sidebar asked to re-scan and open the dialog */
+    bool want_check;            /**< Check again was clicked */
+} ui_setup_state;
+
+/**
+ * \brief Actions the panels ask main to carry out after drawing.
+ *
+ * Index fields refer to the jobs snapshot drawn in the same frame; -1 means
+ * no request.
+ */
+typedef struct {
+    bool pause_all;
+    bool clear_finished;
+    int reveal;                 /**< job index to reveal, or -1 */
+    int pause;                  /**< job index, or -1 */
+    int resume;
+    int retry;
+    int cancel;
+} ui_action_wants;
+
+/**
+ * \brief Everything the window thread keeps between frames.
+ *
+ * Panels never call the manager directly for actions; they set fields in
+ * wants and main carries them out after drawing.
+ */
+typedef struct {
+    job_list *jobs;             /**< read-only view for the frame */
+    int tab;                    /**< DL_FILTER_* */
+    int selected;
+    unsigned seen_done;         /**< last done_count the toast has already shown */
+    int theme_mode;             /**< theme currently applied: 0 light, 1 dark, 2 system */
+    char search[128];
+    ui_add_state add;
+    ui_settings_state settings;
+    ui_setup_state setup;
+    ui_action_wants wants;
 } app_ui;
 
 /**
