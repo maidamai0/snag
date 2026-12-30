@@ -37,3 +37,8 @@ bool mac_theme_consume_sidebar_toggle() { return false; }
  * \brief No overlapping title bar controls on platforms without AppKit.
  */
 void mac_theme_set_titlebar_controls_rect(cui_rect r) { (void)r; }
+
+/**
+ * \brief No custom window drag on platforms without AppKit.
+ */
+void mac_theme_begin_window_drag(void) {}

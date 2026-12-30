@@ -89,6 +89,7 @@ static void detail_thumbnail(cui_ctx *ui, const job *j) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(148),
                 .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER,
                 .bg = CUI_COLOR_SURFACE_MUTED,
+                .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
                 .radius = tok::radius_md) {
             cui_text(ui, "thumbnail · 16:9 preview", .size = 12,
                      .color = CUI_COLOR_TEXT_MUTED);
@@ -202,7 +203,7 @@ static void detail_output(cui_ctx *ui, const job *j) {
  * \brief Everything the pane shows when a job is selected.
  */
 static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
-    cui_column(ui, .width = CUI_FILL, .pad = tok::space_4, .gap = tok::space_4) {
+    cui_column(ui, .width = CUI_FILL, .gap = tok::space_4) {
         detail_thumbnail(ui, j);
         detail_header(ui, j);
         detail_facts(ui, j);
@@ -214,14 +215,17 @@ static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
 }
 
 /**
- * \brief The detail pane: thumbnail on top, facts and actions below.
+ * \brief The floating detail panel: thumbnail on top, facts and actions below.
  */
 void ui_detail(cui_ctx *ui, app_ui *s) {
     if (s->selected < 0 || s->selected >= s->jobs->count) return;
-    /* clip keeps scrolled content inside the shared panel's rounded corner */
     cui_column(ui, .width = CUI_PX(tok::detail_width), .height = CUI_FILL,
                .min_width = tok::detail_width, .min_height = 420,
-               .pad = 0, .bg = CUI_COLOR_SURFACE, .scroll_y = true, .clip = true) {
+               .pad = tok::space_4, .gap = 0,
+               .bg = CUI_COLOR_SURFACE_MUTED,
+               .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
+               .radius = tok::radius_md,
+               .scroll_y = true, .clip = true) {
         detail_body(ui, s, &s->jobs->items[s->selected]);
     }
 }

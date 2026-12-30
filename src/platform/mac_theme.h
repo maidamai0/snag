@@ -53,3 +53,11 @@ bool mac_theme_consume_sidebar_toggle();
  */
 void mac_theme_set_titlebar_controls_rect(cui_rect r);
 
+/**
+ * \brief Start a native window drag from the current mouse event.
+ *
+ * Used by the custom-drawn drag handle in the floating sidebar and toolbar.
+ * No-op on platforms without AppKit.
+ */
+void mac_theme_begin_window_drag(void);
+

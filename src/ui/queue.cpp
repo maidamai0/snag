@@ -138,6 +138,100 @@ bool ui_job_visible(const app_ui *s, const job *j) {
 }
 
 /**
+ * \brief Position of a job id in the selection list, or -1.
+ */
+static int selection_index(const app_ui *s, int id) {
+    for (int i = 0; i < s->selected_count; i++)
+        if (s->selected_ids[i] == id) return i;
+    return -1;
+}
+
+bool ui_selection_has(const app_ui *s, int id) {
+    return selection_index(s, id) >= 0;
+}
+
+void ui_selection_set(app_ui *s, int id, bool on) {
+    int idx = selection_index(s, id);
+    if (on && idx < 0 && s->selected_count < DL_MAX_JOBS)
+        s->selected_ids[s->selected_count++] = id;
+    else if (!on && idx >= 0)
+        s->selected_ids[idx] = s->selected_ids[--s->selected_count];
+}
+
+void ui_selection_clear(app_ui *s) {
+    s->selected_count = 0;
+    s->select_anchor = 0;
+}
+
+void ui_selection_prune(app_ui *s) {
+    int kept = 0;
+    bool anchor_kept = false;
+    for (int i = 0; i < s->selected_count; i++) {
+        int id = s->selected_ids[i];
+        const job *j = NULL;
+        for (int k = 0; k < s->jobs->count; k++) {
+            if (s->jobs->items[k].id == id) { j = &s->jobs->items[k]; break; }
+        }
+        if (!j || !ui_job_visible(s, j)) continue;
+        s->selected_ids[kept++] = id;
+        if (id == s->select_anchor) anchor_kept = true;
+    }
+    s->selected_count = kept;
+    if (!anchor_kept) s->select_anchor = 0;
+}
+
+void ui_selection_select_all_visible(app_ui *s) {
+    ui_selection_clear(s);
+    for (int i = 0; i < s->jobs->count; i++) {
+        const job *j = &s->jobs->items[i];
+        if (ui_job_visible(s, j)) ui_selection_set(s, j->id, true);
+    }
+}
+
+/**
+ * \brief Position of a job id in the snapshot, or -1.
+ */
+static int job_index_by_id(const app_ui *s, int id) {
+    for (int i = 0; i < s->jobs->count; i++)
+        if (s->jobs->items[i].id == id) return i;
+    return -1;
+}
+
+/**
+ * \brief Mark every visible row between the anchor and target as selected.
+ */
+static void select_range(app_ui *s, int anchor_id, int target_index) {
+    int from = job_index_by_id(s, anchor_id);
+    if (from < 0) from = target_index;
+    int lo = from < target_index ? from : target_index;
+    int hi = from < target_index ? target_index : from;
+    ui_selection_clear(s);
+    for (int i = lo; i <= hi; i++) {
+        const job *j = &s->jobs->items[i];
+        if (ui_job_visible(s, j)) ui_selection_set(s, j->id, true);
+    }
+    s->select_anchor = anchor_id;
+}
+
+/**
+ * \brief Row click: plain selects one, primary toggles, shift extends a range.
+ */
+static void handle_row_click(cui_ctx *ui, app_ui *s, const job *j, int index) {
+    int mods = cui_key_mods(ui);
+    if (mods & CUI_MOD_PRIMARY) {
+        ui_selection_set(s, j->id, !ui_selection_has(s, j->id));
+        s->select_anchor = j->id;
+    } else if (mods & CUI_MOD_SHIFT) {
+        select_range(s, s->select_anchor, index);
+    } else {
+        ui_selection_clear(s);
+        ui_selection_set(s, j->id, true);
+        s->select_anchor = j->id;
+    }
+    s->selected = index;
+}
+
+/**
  * \brief True when the detail pane has a visible selected job to show.
  */
 bool ui_detail_visible(const app_ui *s) {
@@ -234,33 +328,40 @@ static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
 
 
 /**
- * \brief Row background data: selected fill or hover fill.
+ * \brief Row background data: focus fill, batch-selected tint or hover fill.
  */
-typedef struct { bool hovered, selected; } row_bg;
+typedef struct { bool hovered, selected, checked; } row_bg;
 
 /**
  * \brief Paint the row background; inset so stacked rows keep air between them.
  */
 static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     row_bg *b = static_cast<row_bg *>(user);
-    cui_rect fill = { r.x, r.y + 4, r.w, r.h - 8 };
-    if (b->selected)
-        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_ACTIVE));
-    else if (b->hovered)
-        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_HOVER));
+    cui_rect fill = { r.x, r.y + 2, r.w, r.h - 4 };
+    if (b->selected || b->checked) {
+        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md),
+                      cui_token_color(ui, CUI_TOKEN_ACCENT_SUBTLE));
+        cui_rect bar = { r.x, r.y + 12, 3, r.h - 24 };
+        cui_draw_rect(ui, bar, CUI_CORNERS(tok::radius_pill),
+                      cui_token_color(ui, CUI_TOKEN_ACCENT));
+    } else if (b->hovered) {
+        cui_draw_rect(ui, fill, CUI_CORNERS(tok::radius_md),
+                      cui_token_color(ui, CUI_TOKEN_HOVER));
+    }
 }
 
 /**
  * \brief State icon, title and source line of a row.
  */
 static void row_identity(cui_ctx *ui, const job *j) {
-    cui_box(ui, .width = CUI_PX(24), .align = CUI_ALIGN_CENTER) {
-        cui_icon(ui, ui_job_icon(j->state), 16, ui_job_color(j->state));
+    cui_box(ui, .width = CUI_PX(28), .align = CUI_ALIGN_CENTER) {
+        cui_icon(ui, ui_job_icon(j->state), 18, ui_job_color(j->state));
     }
-    cui_column(ui, .width = CUI_FILL, .gap = 0, .justify = CUI_JUSTIFY_CENTER) {
-        cui_text(ui, j->title, .nowrap = true);
+    cui_column(ui, .width = CUI_FILL, .gap = 2, .justify = CUI_JUSTIFY_CENTER) {
+        cui_text(ui, j->title, .font = CUI_FONT_MEDIUM, .nowrap = true);
         if (j->source[0])
-            cui_text(ui, j->source, .color = CUI_COLOR_TEXT_MUTED, .nowrap = true);
+            cui_text(ui, j->source, .size = 12, .color = CUI_COLOR_TEXT_MUTED,
+                     .nowrap = true);
     }
 }
 
@@ -268,18 +369,18 @@ static void row_identity(cui_ctx *ui, const job *j) {
  * \brief Progress, size, speed and status cells of a row.
  */
 static void row_metrics(cui_ctx *ui, const job *j) {
-    cui_box(ui, .width = CUI_PX(140)) { progress_cell(ui, j); }
+    cui_box(ui, .width = CUI_PX(150)) { progress_cell(ui, j); }
 
     char buf[32];
     fmt_size(buf, sizeof buf, j->size_bytes);
     cui_text(ui, buf,
              .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true,
-             .tabular = true, .width = CUI_PX(68));
+             .tabular = true, .width = CUI_PX(64));
 
     fmt_speed(buf, sizeof buf, j->state == JOB_DOWNLOADING ? j->speed : 0);
     cui_text(ui, buf,
              .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true,
-             .tabular = true, .width = CUI_PX(74));
+             .tabular = true, .width = CUI_PX(76));
 
     cui_box(ui, .width = CUI_PX(104), .align = CUI_ALIGN_START) { status_cell(ui, j); }
 }
@@ -288,20 +389,22 @@ static void row_metrics(cui_ctx *ui, const job *j) {
  * \brief One row of the list: icon, name, progress, size, speed, status, actions.
  */
 static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index) {
+    bool checked = ui_selection_has(s, j->id);
     cui_push_id_int(ui, j->id);
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
         bool *hover = static_cast<bool *>(cui_state(ui, cui_make_id(ui, "row-bg"), sizeof(bool)));
-        row_bg bg = { *hover, s->selected == index };
+        row_bg bg = { *hover, s->selected == index, checked };
         cui_canvas_result res = cui_canvas(ui, "row-bg", CUI_FILL, CUI_FILL,
                                            paint_row, &bg, sizeof bg);
         *hover = res.hovered;
-        if (res.clicked) s->selected = index;
+        if (res.clicked) handle_row_click(ui, s, j, index);
 
-        cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_3, .pad_y = tok::space_2,
+        cui_row(ui, .width = CUI_FILL, .min_height = 64,
+                .pad_x = tok::space_4, .pad_y = tok::space_3,
                 .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
             row_identity(ui, j);
             row_metrics(ui, j);
-            cui_box(ui, .width = CUI_PX(72)) { row_actions(ui, s, j, index); }
+            cui_box(ui, .width = CUI_PX(64)) { row_actions(ui, s, j, index); }
         }
     }
     cui_pop_id(ui);
@@ -343,13 +446,42 @@ void ui_queue_actions(cui_ctx *ui, app_ui *s) {
 }
 
 /**
- * \brief Queue header shown when there is no overlapping macOS unified title bar.
+ * \brief Count of jobs visible under the active filter and search text.
  */
-static void queue_header(cui_ctx *ui, app_ui *s) {
-    cui_row(ui, .width = CUI_FILL, .pad_x = tok::space_4, .pad_y = tok::space_3,
-            .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
-        ui_speed_readout(ui, s);
-        cui_spacer(ui);
+static int visible_count(const app_ui *s) {
+    int n = 0;
+    for (int i = 0; i < s->jobs->count; i++)
+        if (ui_job_visible(s, &s->jobs->items[i])) n++;
+    return n;
+}
+
+/**
+ * \brief List toolbar: title, live summary, search and bulk actions.
+ */
+static void queue_toolbar(cui_ctx *ui, app_ui *s) {
+    int n = visible_count(s);
+    double speed = total_speed(s);
+    char summary[64];
+    snprintf(summary, sizeof summary, "%d %s · %.1f MB/s",
+             n, n == 1 ? "item" : "items", speed / 1e6);
+
+    cui_row(ui, .width = CUI_FILL, .pad_top = tok::space_4,
+            .pad_bottom = tok::space_4, .gap = tok::space_3,
+            .align = CUI_ALIGN_CENTER) {
+        if (s->sidebar_collapsed) {
+            if (cui_icon_button(ui, CUI_ICON_PANEL_LEFT,
+                                .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM,
+                                .tooltip = "Show sidebar (⌘\\)"))
+                s->sidebar_collapsed = false;
+            cui_gap(ui, tok::space_2);
+        }
+        cui_column(ui, .gap = 2, .justify = CUI_JUSTIFY_CENTER) {
+            cui_text(ui, ui_filter_label(s->tab),
+                     .font = CUI_FONT_MEDIUM, .size = 20, .nowrap = true);
+            cui_text(ui, summary, .size = 12, .color = CUI_COLOR_TEXT_MUTED,
+                     .nowrap = true, .tabular = true);
+        }
+        ui_window_drag_area(ui, "toolbar-drag");
         ui_queue_actions(ui, s);
     }
 }
@@ -407,6 +539,61 @@ static void queue_empty_text(const app_ui *s, const char **title,
 }
 
 /**
+ * \brief Bottom bar shown while rows are marked for batch actions.
+ */
+static void batch_bar(cui_ctx *ui, app_ui *s) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(72),
+            .pad_bottom = tok::space_6, .align = CUI_ALIGN_END,
+            .justify = CUI_JUSTIFY_CENTER) {
+        if (s->selected_count < 2) {
+            cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(1));
+        } else {
+            bool any_running = false, any_paused = false, any_failed = false;
+            for (int i = 0; i < s->selected_count; i++) {
+                int idx = job_index_by_id(s, s->selected_ids[i]);
+                if (idx < 0) continue;
+                job_state st = s->jobs->items[idx].state;
+                if (st == JOB_DOWNLOADING || st == JOB_MERGING) any_running = true;
+                if (st == JOB_PAUSED) any_paused = true;
+                if (st == JOB_FAILED) any_failed = true;
+            }
+            cui_color pill_bg = cui_token_color(ui, CUI_TOKEN_SURFACE_RAISED);
+            pill_bg.a = 236;
+            cui_row(ui, .height = CUI_PX(48), .pad_x = tok::space_4,
+                    .gap = tok::space_2, .align = CUI_ALIGN_CENTER,
+                    .bg = pill_bg,
+                    .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
+                    .radius = tok::radius_lg,
+                    .elevation = CUI_ELEVATION_FLOATING) {
+                char count[32];
+                snprintf(count, sizeof count, "%d selected", s->selected_count);
+                cui_text(ui, count, .font = CUI_FONT_MEDIUM, .size = 13,
+                         .nowrap = true, .tabular = true);
+                if (cui_icon_button(ui, CUI_ICON_X, .variant = CUI_BUTTON_GHOST,
+                                    .size = CUI_SIZE_SM, .tooltip = "Clear selection"))
+                    ui_selection_clear(s);
+                cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(20),
+                        .bg = CUI_COLOR_BORDER_SUBTLE);
+                if (any_running && cui_button(ui, "Pause", .variant = CUI_BUTTON_GHOST,
+                                              .size = CUI_SIZE_SM, .icon = CUI_ICON_PAUSE))
+                    s->wants.batch_pause = true;
+                if (any_paused && cui_button(ui, "Resume", .variant = CUI_BUTTON_GHOST,
+                                             .size = CUI_SIZE_SM, .icon = CUI_ICON_PLAY))
+                    s->wants.batch_resume = true;
+                if (any_failed && cui_button(ui, "Retry", .variant = CUI_BUTTON_GHOST,
+                                             .size = CUI_SIZE_SM,
+                                             .icon = CUI_ICON_REFRESH_CW))
+                    s->wants.batch_retry = true;
+                if (cui_button(ui, "Remove", .variant = CUI_BUTTON_GHOST,
+                               .size = CUI_SIZE_SM, .icon = CUI_ICON_TRASH_2,
+                               .color = CUI_COLOR_DANGER))
+                    s->wants.batch_cancel = true;
+            }
+        }
+    }
+}
+
+/**
  * \brief Scrollable filtered job list, or its empty-state text.
  */
 static void queue_list(cui_ctx *ui, app_ui *s) {
@@ -426,7 +613,7 @@ static void queue_list(cui_ctx *ui, app_ui *s) {
 
     cui_scroll(ui, .id = "queue-list", .width = CUI_FILL, .height = CUI_FILL,
                .gap = 0, .fade_edges = true) {
-        cui_column(ui, .width = CUI_FILL, .pad_x = tok::space_2, .gap = 0) {
+        cui_column(ui, .width = CUI_FILL, .pad_x = 0, .gap = tok::space_1) {
             for (int i = 0; i < s->jobs->count; i++) {
                 const job *j = &s->jobs->items[i];
                 if (!ui_job_visible(s, j)) continue;
@@ -440,10 +627,12 @@ static void queue_list(cui_ctx *ui, app_ui *s) {
  * \brief The queue panel: header controls and the job list.
  */
 void ui_queue(cui_ctx *ui, app_ui *s) {
+    ui_selection_prune(s);
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL,
                .min_width = tok::queue_min_width, .min_height = 420,
                .pad = 0, .clip = true) {
-        if (mac_theme_titlebar_height() <= 0.0f) queue_header(ui, s);
+        queue_toolbar(ui, s);
         queue_list(ui, s);
+        batch_bar(ui, s);
     }
 }

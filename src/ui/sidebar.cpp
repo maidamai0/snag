@@ -7,8 +7,8 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "job_presentation.h"
-#include "platform/mac_theme.h"
 #include "tokens.h"
+#include "widgets.h"
 
 namespace tok = ui_tokens;
 
@@ -49,7 +49,7 @@ typedef struct { bool hovered, selected; } nav_bg;
 static void paint_nav_bg(cui_ctx *ui, cui_rect r, void *user) {
     nav_bg *b = static_cast<nav_bg *>(user);
     if (b->selected)
-        cui_draw_rect(ui, r, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_ACTIVE));
+        cui_draw_rect(ui, r, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_ACCENT_SUBTLE));
     else if (b->hovered)
         cui_draw_rect(ui, r, CUI_CORNERS(tok::radius_md), cui_token_color(ui, CUI_TOKEN_HOVER));
 }
@@ -76,7 +76,8 @@ static bool nav_item(cui_ctx *ui, const char *label, const char *icon,
                 .pad_x = tok::space_3, .gap = tok::space_2, .align = CUI_ALIGN_CENTER) {
             cui_icon(ui, icon, 16, icon_color);
             cui_text(ui, label,
-                     .color = selected ? CUI_COLOR_FOREGROUND : CUI_COLOR_TEXT_SECONDARY, .nowrap = true, .width = CUI_FILL);
+                     .color = selected ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_SECONDARY,
+                     .nowrap = true, .width = CUI_FILL);
             if (badge)
                 cui_text(ui, badge,
                          .color = selected ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_MUTED,
@@ -89,24 +90,27 @@ static bool nav_item(cui_ctx *ui, const char *label, const char *icon,
 
 
 /**
- * \brief The sidebar: Library filters with semantic icon colors, Settings.
- *
- * Full-bleed split-view sidebar that extends behind the macOS traffic lights,
- * reserving the transparent title bar band at the top when present.
+ * \brief The floating sidebar: custom window controls, filters, Settings.
  */
 void ui_sidebar(cui_ctx *ui, app_ui *s) {
     char counts[DL_FILTER_COUNT][16];
     for (int f = 0; f < DL_FILTER_COUNT; f++) filter_count(s, f, counts[f], sizeof counts[f]);
 
-    float titlebar_h = mac_theme_titlebar_height();
-    float pad_top = titlebar_h > 0.0f ? titlebar_h : tok::space_3;
     float width = s->sidebar_width > 0.0f ? s->sidebar_width : tok::sidebar_width;
+    cui_color panel_bg = cui_token_color(ui, CUI_TOKEN_SURFACE_MUTED);
+    panel_bg.a = 220;
 
     cui_column(ui, .width = CUI_PX(width), .height = CUI_FILL,
                .min_width = tok::sidebar_min_width,
-               .pad_x = tok::space_3, .pad_top = pad_top, .pad_bottom = tok::space_3,
-               .gap = tok::space_1,
-               .bg = CUI_COLOR_SURFACE_MUTED) {
+               .pad = tok::space_4, .gap = tok::space_1,
+               .bg = panel_bg,
+               .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
+               .radius = tok::radius_lg,
+               .elevation = CUI_ELEVATION_RAISED) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(28),
+                .pad_x = tok::space_2, .align = CUI_ALIGN_CENTER) {
+            ui_window_drag_area(ui, "sidebar-drag");
+        }
         cui_nav_section(ui, "Library");
         for (int f = 0; f < DL_FILTER_COUNT; f++) {
             cui_color icon_color = s->tab == f ? CUI_COLOR_ACCENT : CUI_COLOR_TEXT_MUTED;

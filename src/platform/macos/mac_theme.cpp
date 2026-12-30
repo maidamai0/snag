@@ -1,149 +1,75 @@
 /**
  * \file mac_theme.cpp
- * \brief Native macOS window chrome: full-size content view, unified title bar
- *        with sidebar toggle button, and appearance/background sync.
+ * \brief Native macOS window chrome: custom full-window content area.
+ *
+ * The app draws the whole window content while keeping the native traffic
+ * lights. The title bar is transparent and its title is hidden; the window
+ * keeps its border, shadow and resize edges.
  */
 #include "platform/mac_theme.h"
 
-#include <atomic>
 #include <cui/cui_app.h>
 #include <stdint.h>
 
 #import <AppKit/AppKit.h>
 
-static std::atomic<bool> g_sidebar_toggle_pending{ false };
-static cui_rect g_controls_rect{ 0, 0, 0, 0 };
-static bool g_forwarding_drag = false;
-static id g_event_monitor = nil;
-
-static bool point_in_controls(NSPoint p) {
-    return g_controls_rect.w > 0 && g_controls_rect.h > 0 &&
-           p.x >= g_controls_rect.x && p.x <= g_controls_rect.x + g_controls_rect.w &&
-           p.y >= g_controls_rect.y && p.y <= g_controls_rect.y + g_controls_rect.h;
-}
-
-static void install_titlebar_event_monitor(NSWindow *window) {
-    if (g_event_monitor) return;
-    __weak NSWindow *weak_win = window;
-    NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
-                       NSEventMaskLeftMouseDragged | NSEventMaskMouseMoved;
-    g_event_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask
-                                                            handler:^NSEvent *(NSEvent *event) {
-        NSWindow *w = weak_win;
-        if (!w || event.window != w) return event;
-        NSView *cv = w.contentView;
-        if (!cv) return event;
-        NSPoint p = [cv convertPoint:event.locationInWindow fromView:nil];
-
-        switch (event.type) {
-        case NSEventTypeLeftMouseDown:
-            if (point_in_controls(p)) {
-                g_forwarding_drag = true;
-                if (w.firstResponder != cv) [w makeFirstResponder:cv];
-                [cv mouseDown:event];
-                return nil;
-            }
-            break;
-        case NSEventTypeLeftMouseDragged:
-            if (g_forwarding_drag) {
-                [cv mouseDragged:event];
-                return nil;
-            }
-            break;
-        case NSEventTypeLeftMouseUp:
-            if (g_forwarding_drag) {
-                g_forwarding_drag = false;
-                [cv mouseUp:event];
-                return nil;
-            }
-            break;
-        case NSEventTypeMouseMoved:
-            if (point_in_controls(p)) [cv mouseMoved:event];
-            break;
-        default:
-            break;
-        }
-        return event;
-    }];
-}
-
-static NSString *const kToggleSidebarItemId = @"SnagToggleSidebar";
-
-@interface SnagToolbarDelegate : NSObject <NSToolbarDelegate>
-@end
-
-@implementation SnagToolbarDelegate
-
-- (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-    (void)toolbar;
-    return @[ kToggleSidebarItemId ];
-}
-
-- (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
-    (void)toolbar;
-    return @[ kToggleSidebarItemId ];
-}
-
-- (NSToolbarItem *)toolbar:(NSToolbar *)toolbar
-     itemForItemIdentifier:(NSToolbarItemIdentifier)itemIdentifier
- willBeInsertedIntoToolbar:(BOOL)flag {
-    (void)toolbar;
-    (void)flag;
-    if (![itemIdentifier isEqualToString:kToggleSidebarItemId]) return nil;
-
-    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
-    item.label = @"Sidebar";
-    item.toolTip = @"Toggle Sidebar (⌘\\)";
-    if (@available(macOS 11.0, *)) {
-        item.image = [NSImage imageWithSystemSymbolName:@"sidebar.left"
-                               accessibilityDescription:@"Toggle Sidebar"];
+/**
+ * \brief Move the native traffic lights inside the floating sidebar band.
+ */
+static void position_traffic_lights(NSWindow *window) {
+    NSButton *close = [window standardWindowButton:NSWindowCloseButton];
+    NSButton *min = [window standardWindowButton:NSWindowMiniaturizeButton];
+    NSButton *zoom = [window standardWindowButton:NSWindowZoomButton];
+    if (!close || !min || !zoom) return;
+    NSView *parent = close.superview;
+    if (!parent) return;
+    NSButton *buttons[3] = { close, min, zoom };
+    const CGFloat x0 = 16.0;
+    const CGFloat top = 16.0;
+    for (int i = 0; i < 3; i++) {
+        NSButton *b = buttons[i];
+        NSSize size = b.frame.size;
+        CGFloat y = parent.isFlipped ? top : parent.bounds.size.height - top - size.height;
+        [b setFrameOrigin:NSMakePoint(x0 + i * 20.0, y)];
     }
-    item.bordered = YES;
-    item.target = self;
-    item.action = @selector(toggleSidebar:);
-    return item;
 }
-
-- (void)toggleSidebar:(id)sender {
-    (void)sender;
-    g_sidebar_toggle_pending.store(true, std::memory_order_release);
-    cui_app_wake(NULL);
-}
-
-@end
-
-static SnagToolbarDelegate *g_toolbar_delegate = nil;
 
 /**
- * \brief Configure the window for a modern full-size content view once.
- *
- * Keeps the native traffic lights and drag region while letting CUI paint the
- * entire window surface from y = 0. Attaches a unified toolbar with a native
- * sidebar toggle button so the traffic lights sit in the standard 52 pt band.
+ * \brief Re-place the traffic lights when the window resizes or leaves fullscreen.
+ */
+static void observe_traffic_lights(NSWindow *window) {
+    static bool installed = false;
+    if (installed) return;
+    installed = true;
+    __weak NSWindow *weak_win = window;
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    void (^handler)(NSNotification *) = ^(NSNotification *note) {
+        (void)note;
+        NSWindow *w = weak_win;
+        if (w) position_traffic_lights(w);
+    };
+    [nc addObserverForName:NSWindowDidResizeNotification object:window
+                    queue:[NSOperationQueue mainQueue] usingBlock:handler];
+    [nc addObserverForName:NSWindowDidExitFullScreenNotification object:window
+                    queue:[NSOperationQueue mainQueue] usingBlock:handler];
+    [nc addObserverForName:NSWindowDidBecomeKeyNotification object:window
+                    queue:[NSOperationQueue mainQueue] usingBlock:handler];
+}
+
+/**
+ * \brief Configure the window as a full-size custom-drawn content view once.
  */
 static void configure_window_chrome(NSWindow *window) {
-    if (window.styleMask & NSWindowStyleMaskFullSizeContentView) return;
-
     window.styleMask |= NSWindowStyleMaskFullSizeContentView;
     window.titlebarAppearsTransparent = YES;
     window.titleVisibility = NSWindowTitleHidden;
     if (@available(macOS 11.0, *)) {
         window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
-        if (!window.toolbar) {
-            g_toolbar_delegate = [[SnagToolbarDelegate alloc] init];
-            NSToolbar *tb = [[NSToolbar alloc] initWithIdentifier:@"SnagToolbar"];
-            tb.delegate = g_toolbar_delegate;
-            tb.showsBaselineSeparator = NO;
-            tb.allowsUserCustomization = NO;
-            tb.autosavesConfiguration = NO;
-            tb.displayMode = NSToolbarDisplayModeIconOnly;
-            window.toolbar = tb;
-            window.toolbarStyle = NSWindowToolbarStyleUnified;
-        }
+        if (window.toolbar) window.toolbar = nil;
     }
-    install_titlebar_event_monitor(window);
+    position_traffic_lights(window);
+    observe_traffic_lights(window);
 }
-
 
 /**
  * \brief Resolve NSColor.windowBackgroundColor in the given system appearance.
@@ -210,28 +136,29 @@ void mac_theme_sync(cui_ctx *ui, int mode) {
 }
 
 /**
- * \brief Height of the transparent native title bar band in logical points.
+ * \brief No native title bar band: the app draws the whole window.
  */
-float mac_theme_titlebar_height() {
+float mac_theme_titlebar_height() { return 0.0f; }
+
+/**
+ * \brief No native toolbar sidebar button; the sidebar is custom drawn.
+ */
+bool mac_theme_consume_sidebar_toggle() { return false; }
+
+/**
+ * \brief No native title bar controls rect to forward.
+ */
+void mac_theme_set_titlebar_controls_rect(cui_rect r) { (void)r; }
+
+/**
+ * \brief Start a native window drag from the current mouse event.
+ */
+void mac_theme_begin_window_drag(void) {
     void *w = cui_app_native_window(NULL);
-    if (!w) return 0.0f;
+    if (!w) return;
     @autoreleasepool {
         NSWindow *window = (__bridge NSWindow *)w;
-        CGFloat h = window.frame.size.height - window.contentLayoutRect.size.height;
-        return h > 0.0 ? (float)h : 0.0f;
+        NSEvent *event = [NSApp currentEvent];
+        if (event) [window performWindowDragWithEvent:event];
     }
-}
-
-/**
- * \brief Consume a pending click on the native toolbar sidebar toggle button.
- */
-bool mac_theme_consume_sidebar_toggle() {
-    return g_sidebar_toggle_pending.exchange(false, std::memory_order_acq_rel);
-}
-
-/**
- * \brief Update the clickable CUI controls rect inside the title bar band.
- */
-void mac_theme_set_titlebar_controls_rect(cui_rect r) {
-    g_controls_rect = r;
 }

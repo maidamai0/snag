@@ -22,7 +22,7 @@ void ui_apply_theme(cui_ctx *ui, int *applied_mode, int theme_mode) {
     bool dark = cui_get_theme_mode(ui) == CUI_THEME_DARK;
     cui_theme *t = cui_theme_get(ui);
     t->colors[CUI_TOKEN_BACKGROUND] = mac_theme_window_bg(dark);
-    t->shadow_raised[0] = cui_shadow{ 2, 8, 0, dark ? 0.30f : 0.10f };
-    t->shadow_raised[1] = cui_shadow{ 1, 3, 0, dark ? 0.18f : 0.04f };
+    t->shadow_raised[0] = cui_shadow{ 2, 8, 0, dark ? 0.35f : 0.08f };
+    t->shadow_raised[1] = cui_shadow{ 0, 2, 0, dark ? 0.18f : 0.04f };
     mac_theme_sync(ui, theme_mode);
 }

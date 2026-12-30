@@ -25,6 +25,10 @@ inline constexpr float radius_lg = 14;
 inline constexpr float radius_xl = 20;
 inline constexpr float radius_pill = 9999;
 
+inline constexpr float window_margin = space_2;
+inline constexpr float panel_gap = space_4;
+inline constexpr float panel_padding = space_4;
+
 inline constexpr float sidebar_width = 224;
 inline constexpr float sidebar_min_width = 180;
 inline constexpr float sidebar_max_width = 320;

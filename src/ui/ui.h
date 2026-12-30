@@ -72,6 +72,10 @@ typedef struct {
 typedef struct {
     bool pause_all;
     bool clear_finished;
+    bool batch_pause;           /**< pause every selected job */
+    bool batch_resume;          /**< resume every selected job */
+    bool batch_retry;           /**< retry every selected job */
+    bool batch_cancel;          /**< remove every selected job */
     int reveal;                 /**< job index to reveal, or -1 */
     int pause;                  /**< job index, or -1 */
     int resume;
@@ -88,7 +92,10 @@ typedef struct {
 typedef struct {
     job_list *jobs;             /**< read-only view for the frame */
     int tab;                    /**< DL_FILTER_* */
-    int selected;
+    int selected;               /**< focused row for the detail pane */
+    int selected_ids[DL_MAX_JOBS]; /**< job ids marked for batch actions */
+    int selected_count;
+    int select_anchor;          /**< job id where a shift-click range starts, 0 when none */
     unsigned seen_done;         /**< last done_count the toast has already shown */
     int theme_mode;             /**< theme currently applied: 0 light, 1 dark, 2 system */
     float sidebar_width;        /**< current sidebar width in logical points */
@@ -105,6 +112,34 @@ typedef struct {
  * \brief True when a job state passes a sidebar filter.
  */
 bool ui_filter_matches(int filter, job_state state);
+
+/**
+ * \brief True when the job id is marked for batch actions.
+ */
+bool ui_selection_has(const app_ui *s, int id);
+
+/**
+ * \brief Mark or unmark one job id for batch actions.
+ *
+ * Ignores ids that are already in the requested state. The selection holds
+ * at most DL_MAX_JOBS ids; adding past that is ignored.
+ */
+void ui_selection_set(app_ui *s, int id, bool on);
+
+/**
+ * \brief Drop every selected job id and the shift-click anchor.
+ */
+void ui_selection_clear(app_ui *s);
+
+/**
+ * \brief Drop selected ids that left the queue or the current filter/search.
+ */
+void ui_selection_prune(app_ui *s);
+
+/**
+ * \brief Select every job visible under the active filter and search text.
+ */
+void ui_selection_select_all_visible(app_ui *s);
 
 /**
  * \brief True when a job passes the active sidebar filter and search text.
