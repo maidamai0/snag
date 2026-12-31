@@ -63,26 +63,18 @@ const char *platform_install_command(const char *tool);
  */
 void platform_reveal(const char *path, bool select_file);
 
-/**
- * \brief Result of capturing an HLS stream URL from a page WebView.
- *
- * The title and final page URL let the job keep a readable name and pass a
- * Referer; the UA travels with the page that loaded the stream.
- */
-typedef struct {
-    char url[1024];         /**< direct .m3u8 URL found on the page */
-    char referer[512];      /**< final page URL after redirects */
-    char user_agent[256];   /**< WebView user agent */
-    char title[256];        /**< page title, when present */
-} platform_capture_result;
+struct resolved_media;
 
 /**
  * \brief True when this build can open a page WebView and capture its stream.
  */
 bool platform_capture_supported(void);
 
+/** \brief The Add dialog reviews a selection; a failed job retries immediately. */
+enum class capture_action { select, download };
+
 /**
- * \brief Open a page in a WebView and wait for the page to expose an m3u8 URL.
+ * \brief Open the media picker on the main thread. Detection never confirms a download.
  *
  * The user completes any interactive check (for example Cloudflare) in the
  * visible window. Closing the window cancels. macOS uses WKWebView; other
@@ -90,7 +82,9 @@ bool platform_capture_supported(void);
  *
  * \param page_url page URL to load
  * \param out receives the captured URL and page metadata
- * \return true when an http(s) .m3u8 URL was captured
+ * \param action controls whether the confirmation promises an immediate retry
+ * \return true only when the user confirms a detected HTTP(S) media URL
  */
-bool platform_capture_m3u8(const char *page_url, platform_capture_result *out);
+bool platform_capture_media(const char *page_url, resolved_media *out,
+                            capture_action action = capture_action::download);
 

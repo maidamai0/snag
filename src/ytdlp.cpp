@@ -123,13 +123,16 @@ static void build_cmd(cmd *c, const job *j, double limit) {
         cmd_addf(c, "%s", "--limit-rate");
         cmd_addf(c, "%.0f", limit);
     }
-    if (j->referer[0]) {
+    const bool resolved = j->media.url[0] != '\0';
+    const char *referer = resolved ? j->media.referer : j->referer;
+    const char *user_agent = resolved ? j->media.user_agent : j->user_agent;
+    if (*referer) {
         cmd_addf(c, "%s", "--referer");
-        cmd_addf(c, "%s", j->referer);
+        cmd_addf(c, "%s", referer);
     }
-    if (j->user_agent[0]) {
+    if (*user_agent) {
         cmd_addf(c, "%s", "--user-agent");
-        cmd_addf(c, "%s", j->user_agent);
+        cmd_addf(c, "%s", user_agent);
     }
     cmd_addf(c, "-f");
     cmd_addf(c, "%s", selector);
@@ -139,10 +142,10 @@ static void build_cmd(cmd *c, const job *j, double limit) {
     }
     cmd_addf(c, "-o");
     /* a resolved stream has no title of its own, only a random file name */
-    if (j->media_url[0]) cmd_addf(c, "%s/%s.%%(ext)s", dir, literal_name(j->title).c_str());
+    if (resolved) cmd_addf(c, "%s/%s.%%(ext)s", dir, literal_name(j->title).c_str());
     else cmd_addf(c, "%s/%%(title)s.%%(ext)s", dir);
     cmd_addf(c, "%s", "--no-playlist");
-    cmd_addf(c, "%s", j->media_url[0] ? j->media_url : j->url);
+    cmd_addf(c, "%s", resolved ? j->media.url : j->url);
     c->argv[c->argc] = NULL;
 }
 

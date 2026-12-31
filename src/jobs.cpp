@@ -62,7 +62,9 @@ static struct {
  */
 typedef struct {
     child_proc cp;
-    unsigned generation;
+    enum { range, formats, resolve } step;
+    std::string page;
+    std::string output;
     bool active;
     double started_at;
     char linebuf[2048];
@@ -72,6 +74,7 @@ typedef struct {
 
 static probe_slot probe;
 static unsigned probe_seq;
+static std::vector<child_proc> canceled_probes;
 
 
 /**
@@ -105,7 +108,7 @@ void jobs_best_format(dl_format *out) {
  * \brief True while a probe generation is the latest one.
  */
 static bool probe_current(unsigned generation) {
-    return generation != 0 && generation == probe_seq;
+    return generation != 0 && generation == probe_seq && probe.result.state != DL_PROBE_IDLE;
 }
 
 /**
@@ -117,52 +120,83 @@ static double probe_clock(void) {
 }
 
 /**
- * \brief Start the background yt-dlp probe command.
+ * \brief Use the download engine to test actual bytes, including HLS fragments.
  */
-static void probe_spawn_locked(const char *url, const char *referer, const char *user_agent) {
-    if (probe.cp.pid > 0) {
-        proc_signal(&probe.cp, PROC_KILL);
-        proc_close(&probe.cp);
-    }
-    probe.active = false;
+static void probe_formats(dl_source source) {
+    probe.step = probe_slot::formats;
+    probe.result.source = source;
+    probe.output.clear();
     probe.linelen = 0;
     jobs_probe_reset();
-    memset(&probe.result, 0, sizeof probe.result);
-    probe.result.state = DL_PROBE_FAILED;
-
-    char url_buf[512], ref_buf[512], ua_buf[256];
-    snprintf(url_buf, sizeof url_buf, "%s", url ? url : "");
-    snprintf(ref_buf, sizeof ref_buf, "%s", referer ? referer : "");
-    snprintf(ua_buf, sizeof ua_buf, "%s", user_agent ? user_agent : "");
-    const char *argv[] = {
-        "yt-dlp", "--skip-download", "--no-playlist", "--no-warnings",
+    const auto &media = probe.result.media;
+    const char *argv[32] = {
+        "yt-dlp", "--simulate", "--no-playlist", "--no-warnings", "--check-formats",
+        "--retries", "0", "--fragment-retries", "0", "--socket-timeout", "6",
         "--print",
         "F\tformat_id=%(format_id)s\text=%(ext)s\twidth=%(width)s\theight=%(height)s"
         "\tvcodec=%(vcodec)s\tacodec=%(acodec)s\tfilesize=%(filesize,filesize_approx)s"
         "\tprotocol=%(protocol)s\ttbr=%(tbr)s",
         "-f", "all", NULL
     };
-    const char *ref_args[3] = { NULL, NULL, NULL };
-    const char *ua_args[3] = { NULL, NULL, NULL };
-    const char *argv2[24];
-    int ai = 0;
-    for (int i = 0; argv[i]; i++) argv2[ai++] = argv[i];
-    if (ref_buf[0]) {
-        ref_args[0] = "--referer"; ref_args[1] = ref_buf;
-        argv2[ai++] = ref_args[0]; argv2[ai++] = ref_args[1];
+    int i = 0;
+    while (argv[i]) ++i;
+    if (media.referer[0]) {
+        argv[i++] = "--referer";
+        argv[i++] = media.referer;
     }
-    if (ua_buf[0]) {
-        ua_args[0] = "--user-agent"; ua_args[1] = ua_buf;
-        argv2[ai++] = ua_args[0]; argv2[ai++] = ua_args[1];
+    if (media.user_agent[0]) {
+        argv[i++] = "--user-agent";
+        argv[i++] = media.user_agent;
     }
-    argv2[ai++] = url_buf;
-    argv2[ai] = NULL;
-    if (!proc_spawn(argv2, true, &probe.cp)) {
+    argv[i++] = "--";
+    argv[i] = media.url[0] ? media.url : probe.page.c_str();
+    if (!proc_spawn(argv, true, &probe.cp)) {
         probe.result.state = DL_PROBE_FAILED;
         return;
     }
     probe.active = true;
     probe.started_at = probe_clock();
+}
+
+/**
+ * \brief Identify direct media by response type, never by hostname or URL suffix.
+ */
+static void probe_direct(void) {
+    probe.step = probe_slot::range;
+    const char *argv[] = {"curl", "-q", "-fsSL", "--globoff", "--proto", "=http,https",
+        "--range", "0-1023", "--max-filesize", "65536", "--max-time", "4",
+        "-w", "\n%{content_type}", "--", probe.page.c_str(), nullptr};
+    if (!proc_spawn(argv, true, &probe.cp)) return probe_formats(DL_YTDLP);
+    probe.active = true;
+    probe.started_at = probe_clock();
+}
+
+/**
+ * \brief Only skip extraction for a matching container and response type.
+ * A playlist still needs a segment test. A server ignoring Range may refuse
+ * the size limit; let yt-dlp try those links instead of rejecting them.
+ */
+static void probe_range_done(int code) {
+    const auto &data = probe.output;
+    const auto type = data.substr(data.rfind('\n') + 1);
+    const char *format = nullptr;
+    if (!code && data.size() >= 32) {
+        if (type.starts_with("video/mp4") && data.compare(4, 4, "ftyp") == 0) format = "MP4";
+        if (type.starts_with("video/webm") && data.starts_with("\x1a\x45\xdf\xa3")) format = "WebM";
+    }
+    if (format) {
+        auto &choice = probe.result.items[0];
+        snprintf(choice.label, sizeof choice.label, "%s", format);
+        snprintf(choice.selector, sizeof choice.selector, "b");
+        probe.result.count = 1;
+        probe.result.state = DL_PROBE_READY;
+        probe.output.clear();
+        return;
+    }
+    bool direct = type.starts_with("video/") || type.starts_with("audio/") ||
+                  type.starts_with("application/vnd.apple.mpegurl") ||
+                  type.starts_with("application/x-mpegURL") || type.starts_with("application/dash+xml");
+    probe_formats(direct ? DL_DIRECT : DL_YTDLP);
 }
 
 /**
@@ -175,6 +209,11 @@ static void probe_read_locked(void) {
         int got = proc_read(&probe.cp, chunk, (int)sizeof chunk);
         if (got == 0) break;
         if (got < 0) { probe.active = false; break; }
+        if (probe.step != probe_slot::formats) {
+            const size_t limit = probe.step == probe_slot::range ? 66048 : RESOLVE_MAX_OUTPUT;
+            if (probe.output.size() + got <= limit) probe.output.append(chunk, got);
+            continue;
+        }
         for (int i = 0; i < got; i++) {
             char c = chunk[i];
             if (c == '\n' || c == '\r') {
@@ -194,27 +233,33 @@ static void probe_read_locked(void) {
  */
 static void probe_reap_locked(void) {
     if (probe.cp.pid <= 0) return;
-    if (probe.active && probe.started_at > 0 && probe_clock() - probe.started_at > 15.0) {
-        proc_signal(&probe.cp, PROC_KILL);
-        proc_close(&probe.cp);
-        probe.active = false;
-        probe.result.state = DL_PROBE_FAILED;
-        probe.result.count = 0;
-        return;
-    }
+    if (probe_clock() - probe.started_at > 45.0) proc_signal(&probe.cp, PROC_KILL);
     int code = -1;
     if (!proc_reap(&probe.cp, &code)) return;
     probe_read_locked();
     proc_close(&probe.cp);
     probe.active = false;
-    if (code == 0) {
-        int n = jobs_probe_take_formats(probe.result.items, DL_PROBE_MAX_FORMATS);
-        probe.result.count = n;
-        probe.result.state = n > 0 ? DL_PROBE_READY : DL_PROBE_FAILED;
-    } else {
-        probe.result.count = 0;
-        probe.result.state = DL_PROBE_FAILED;
+    auto &result = probe.result;
+    if (probe.step == probe_slot::range) return probe_range_done(code);
+    if (probe.step == probe_slot::resolve) {
+        if (!code && resolve_parse(probe.page.c_str(), probe.output.c_str(), &result.media))
+            return probe_formats(DL_RESOLVER);
+    } else if (!code) {
+        result.count = jobs_probe_take_formats(result.items, DL_PROBE_MAX_FORMATS);
+        if (result.count) {
+            result.state = DL_PROBE_READY;
+            return;
+        }
     }
+    if ((result.source == DL_YTDLP || result.source == DL_DIRECT) &&
+        resolve_spawn(probe.page.c_str(), &probe.cp)) {
+        probe.step = probe_slot::resolve;
+        result.source = DL_RESOLVER;
+        probe.started_at = probe_clock();
+        probe.active = true;
+        return;
+    }
+    result.state = DL_PROBE_FAILED;
 }
 
 /**
@@ -223,12 +268,19 @@ static void probe_reap_locked(void) {
 static void probe_cancel_locked(void) {
     if (probe.cp.pid > 0) {
         proc_signal(&probe.cp, PROC_KILL);
-        proc_close(&probe.cp);
+        canceled_probes.push_back(probe.cp);
     }
-    probe.active = false;
-    probe.linelen = 0;
-    probe.result.state = DL_PROBE_IDLE;
-    probe.result.count = 0;
+    probe = {};
+}
+
+/** \brief Keep handles until the OS reports exit, without blocking link edits. */
+static void reap_canceled_probes(void) {
+    std::erase_if(canceled_probes, [](child_proc &child) {
+        int code;
+        if (!proc_reap(&child, &code)) return false;
+        proc_close(&child);
+        return true;
+    });
 }
 
 /**
@@ -449,6 +501,18 @@ static int probe_build(void) {
             strncat(out->label, suf, sizeof out->label - strlen(out->label) - 1);
         }
         pb.out_count++;
+    }
+    /* Direct files and media playlists often omit dimensions. */
+    if (!pb.out_count) {
+        for (int i = 0; i < pb.count; ++i) {
+            const auto &entry = pb.entries[i];
+            if (!entry.has_video || !entry.id[0]) continue;
+            dl_format &out = pb.out[pb.out_count++];
+            out = {};
+            probe_ext_label(out.label, sizeof out.label, entry.ext);
+            snprintf(out.selector, sizeof out.selector, "%s", entry.id);
+            break;
+        }
     }
     /* audio-only option appended when the video has an audio-only format */
     int best_audio = -1; double best_tbr = -1;
@@ -778,7 +842,6 @@ static void start_queued(void) {
         j->eta_seconds = -1;
         j->error[0] = '\0';
         j->log_count = 0;
-        j->media_url[0] = '\0';
 
         child_proc cp{};
         if (!ytdlp_spawn(j, gm.settings.limit_bps, &cp)) {
@@ -906,7 +969,7 @@ static void poll_read(void) {
  * \return false when there is no fallback and the job has failed
  */
 static bool start_resolve(child_slot *s, job *j) {
-    if (j->media_url[0] || j->state != JOB_DOWNLOADING) return false;
+    if (j->media.url[0] || j->state != JOB_DOWNLOADING) return false;
     child_proc cp{};
     if (!resolve_spawn(j->url, &cp)) return false;
     j->error[0] = '\0';
@@ -916,24 +979,28 @@ static bool start_resolve(child_slot *s, job *j) {
 }
 
 /**
+ * \brief Keep existing part file names stable across repeated captures.
+ */
+static void apply_media(job *j, const resolved_media &media) {
+    j->media = media;
+    if (media.title[0] && strcmp(j->title, j->url) == 0)
+        dl_utf8_copy(j->title, sizeof j->title, media.title);
+}
+
+/**
  * \brief Restart yt-dlp on the media URL a resolver found. Caller holds gm.lock.
  */
 static void finish_resolve(child_slot *s, job *j) {
     /* paused just as the fetch ended: resume has no child and starts over */
     if (j->state == JOB_PAUSED) return;
 
-    resolved_media media;
+    resolved_media media{};
     if (!resolve_parse(j->url, s->resolve_output.c_str(), &media)) {
         j->state = JOB_FAILED;
         snprintf(j->error, sizeof j->error, "No video link found on this page");
         return;
     }
-    snprintf(j->media_url, sizeof j->media_url, "%s", media.url);
-    snprintf(j->referer, sizeof j->referer, "%s", media.referer);
-    snprintf(j->user_agent, sizeof j->user_agent, "%s", media.user_agent);
-    /* keep a title that is already set: it names the part files on a retry */
-    if (media.title[0] && strcmp(j->title, j->url) == 0)
-        dl_utf8_copy(j->title, sizeof j->title, media.title);
+    apply_media(j, media);
     gm.dirty = true;
 
     child_proc cp{};
@@ -1074,15 +1141,18 @@ static void poll_progress(void) {
 /**
  * \brief Start a background format probe; returns its generation.
  */
-unsigned jobs_probe_start(const char *url, const char *referer, const char *user_agent) {
-    gm.lock.lock();
-    probe_seq++;
-    unsigned gen = probe_seq;
-    probe.generation = gen;
-    probe_spawn_locked(url, referer, user_agent);
-    probe.result.state = probe.cp.pid > 0 ? DL_PROBE_RUNNING : DL_PROBE_FAILED;
-    gm.lock.unlock();
-    return gen;
+unsigned jobs_probe_start(const char *url, const resolved_media *selection) {
+    std::lock_guard lock(gm.lock);
+    probe_cancel_locked();
+    probe.page = url;
+    probe.result.state = DL_PROBE_RUNNING;
+    if (selection) {
+        probe.result.media = *selection;
+        probe_formats(DL_BROWSER);
+    } else {
+        probe_direct();
+    }
+    return ++probe_seq;
 }
 
 /**
@@ -1090,7 +1160,7 @@ unsigned jobs_probe_start(const char *url, const char *referer, const char *user
  */
 void jobs_probe_cancel(unsigned generation) {
     gm.lock.lock();
-    if (probe_current(generation) && probe.cp.pid > 0) probe_cancel_locked();
+    if (probe_current(generation)) probe_cancel_locked();
     gm.lock.unlock();
 }
 
@@ -1115,6 +1185,7 @@ static void manager_main(void) {
         if (!gm.quit) {
             start_queued();
             poll_read();
+            reap_canceled_probes();
             probe_read_locked();
             probe_reap_locked();
             reap();
@@ -1147,11 +1218,7 @@ void jobs_init(void) {
         thumb_fetches[i].cp = child_proc{};
         thumb_fetches[i].job_id = -1;
     }
-    probe.cp = child_proc{};
-    probe.active = false;
-    probe.linelen = 0;
-    probe.result.state = DL_PROBE_IDLE;
-    probe.result.count = 0;
+    probe = {};
     gm.quit = false;
     gm.dirty = false;
     store_settings_load(&gm.settings);
@@ -1197,10 +1264,10 @@ void jobs_shutdown(void) {
             proc_close(&thumb_fetches[i].cp);
         }
     }
-    if (probe.cp.pid > 0) {
-        proc_signal(&probe.cp, PROC_KILL);
-        proc_close(&probe.cp);
-    }
+    probe_cancel_locked();
+    reap_canceled_probes();
+    for (auto &child : canceled_probes) proc_close(&child);
+    canceled_probes.clear();
 }
 
 /**
@@ -1258,7 +1325,7 @@ int jobs_add_ex(const char *url, int format, const char *dir,
  * \brief Queue a job with an explicit probed format choice.
  */
 int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
-                    const char *referer, const char *user_agent, const char *title) {
+                    const resolved_media &media) {
     if (!fmt) return -1;
     int id = -1;
     gm.lock.lock();
@@ -1274,10 +1341,8 @@ int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
         j->id = gm.next_id++;
         id = j->id;
         snprintf(j->url, sizeof j->url, "%s", url);
-        if (title && *title) dl_utf8_copy(j->title, sizeof j->title, title);
-        else dl_utf8_copy(j->title, sizeof j->title, url);
-        if (referer) snprintf(j->referer, sizeof j->referer, "%s", referer);
-        if (user_agent) snprintf(j->user_agent, sizeof j->user_agent, "%s", user_agent);
+        dl_utf8_copy(j->title, sizeof j->title, media.title[0] ? media.title : url);
+        j->media = media;
         snprintf(j->dir, sizeof j->dir, "%s", dir);
         j->format = 0;
         snprintf(j->format_label, sizeof j->format_label, "%s", fmt->label);
@@ -1325,7 +1390,8 @@ void jobs_resume(int id) {
             j->state = JOB_DOWNLOADING;
         }
     } else if (j && !s && j->state == JOB_PAUSED) {
-        /* restored from disk: no child to continue, start it again */
+        /* No child to continue. Resolve a fresh stream. */
+        j->media = {};
         j->state = JOB_QUEUED;
         j->error[0] = '\0';
         gm.dirty = true;
@@ -1356,23 +1422,37 @@ void jobs_cancel(int id) {
 /**
  * \brief Requeue a failed or paused job; the part file is kept for resume.
  */
+static void requeue(job *j, const resolved_media &media) {
+    apply_media(j, media);
+    j->state = JOB_QUEUED;
+    j->progress = 0;
+    j->speed = 0;
+    j->eta_seconds = -1;
+    j->error[0] = '\0';
+    gm.dirty = true;
+}
+
 void jobs_retry(int id) {
-    gm.lock.lock();
+    std::lock_guard lock(gm.lock);
     job *j = find_job(id);
-    child_slot *s = find_slot(id);
-    if (j && (j->state == JOB_FAILED || j->state == JOB_PAUSED)) {
-        if (s) {                 /* paused: stop the old child, requeue the row */
-            proc_signal(&s->cp, PROC_KILL);
-            s->job_id = -1;
-        }
-        j->state = JOB_QUEUED;
-        j->progress = 0;
-        j->speed = 0;
-        j->eta_seconds = -1;
-        j->error[0] = '\0';
-        gm.dirty = true;
+    if (!j || (j->state != JOB_FAILED && j->state != JOB_PAUSED)) return;
+    if (child_slot *s = find_slot(id)) {
+        proc_signal(&s->cp, PROC_KILL);
+        s->job_id = -1;
     }
-    gm.lock.unlock();
+    requeue(j, {});
+}
+
+void jobs_retry_with_media(int id, const resolved_media &media) {
+    if (strncmp(media.url, "https://", 8) && strncmp(media.url, "http://", 7)) return;
+    std::lock_guard lock(gm.lock);
+    job *j = find_job(id);
+    if (!j || j->state != JOB_FAILED) return;
+    /* Format IDs belong to the old source and may not exist on the new one. */
+    j->format = 0;
+    j->format_selector[0] = '\0';
+    j->format_label[0] = '\0';
+    requeue(j, media);
 }
 
 /**

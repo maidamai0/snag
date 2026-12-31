@@ -34,6 +34,13 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.path == '/clip.mp4' and self.headers.get('Range') == 'bytes=0-1023':
+            with open('clip.mp4', 'rb') as clip:
+                return self.reply(clip.read(1024), 'video/mp4')
+        if self.path == '/embed':
+            return self.reply(b'<html><video src="/clip.mp4"></video></html>', 'text/html')
+        if self.path == '/broken.m3u8':
+            return self.reply(b'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nmissing.ts\n#EXT-X-ENDLIST\n', 'application/vnd.apple.mpegurl')
         if self.path.startswith('/comic/'):
             return self.reply(b'<html><div data-video_title="A/B 100% &amp; more"></div></html>', 'text/html')
         super().do_GET()
@@ -112,6 +119,77 @@ static void test_fallback() {
     jobs_retry(bad);
     usleep(300 * 1000);
     check(wait_end(bad).state == JOB_FAILED, "retry runs the fallback again and ends");
+
+    resolved_media capture{ORIGIN "/index.m3u8", "Browser capture", PAGE "2", "TestUA"};
+    jobs_retry_with_media(bad, capture);
+    job captured = wait_end(bad);
+    check(captured.state == JOB_DONE && captured.id == bad && !strcmp(captured.url, PAGE "2") &&
+          !strcmp(captured.dir, OUT_DIR), "browser retry keeps the job, page and folder");
+    check(access(OUT_DIR "/Browser capture.mp4", F_OK) == 0, "browser title names the output");
+    jobs_retry_with_media(bad, capture);
+    check(wait_end(bad).state == JOB_DONE, "late capture cannot restart a completed job");
+}
+
+/**
+ * \brief A failed capture must not loop or replace the page for a normal retry.
+ */
+static void test_browser_retry() {
+    int id = jobs_add(ORIGIN "/unknown", 0, OUT_DIR);
+    check(wait_end(id).state == JOB_FAILED, "unknown pages wait for manual retry");
+    resolved_media capture{ORIGIN "/missing.mp4", "Missing", ORIGIN "/login", "TestUA"};
+    jobs_retry_with_media(id, capture);
+    job failed = wait_end(id);
+    check(failed.state == JOB_FAILED && !strcmp(failed.media.url, capture.url),
+          "failed browser stream stops after one attempt");
+    jobs_retry(id);
+    failed = wait_end(id);
+    check(failed.state == JOB_FAILED && !failed.media.url[0] && !failed.referer[0] &&
+          !failed.user_agent[0], "normal retry drops the captured URL and headers");
+}
+
+/** \brief Wait for the full discovery chain, not just format extraction. */
+static dl_formats_snapshot discover(const char *url, const resolved_media *media = nullptr) {
+    unsigned gen = jobs_probe_start(url, media);
+    dl_formats_snapshot snap{};
+    for (int i = 0; i < 400; ++i) {
+        if (!jobs_probe_get(gen, &snap) || snap.state != DL_PROBE_RUNNING) break;
+        usleep(50000);
+    }
+    return snap;
+}
+
+static void test_discovery() {
+    unsigned old = jobs_probe_start(PAGE "1");
+    auto file = discover(ORIGIN "/clip.mp4");
+    check(!jobs_probe_get(old, nullptr), "editing the link invalidates the previous result");
+    check(file.source == DL_DIRECT && file.count == 1 && !strcmp(file.items[0].selector, "b"),
+          "direct MP4 passes a range check without format extraction");
+    unsigned canceled = jobs_probe_start(PAGE "1");
+    jobs_probe_cancel(canceled);
+    check(!jobs_probe_get(canceled, nullptr), "cancel invalidates the active check");
+    auto page = discover(ORIGIN "/embed");
+    check(page.source == DL_YTDLP && page.count > 0, "yt-dlp finds an embedded video");
+    auto resolved = discover(PAGE "1");
+    check(resolved.source == DL_RESOLVER && resolved.count && resolved.media.url[0],
+          "built-in resolver returns a checked stream before queueing");
+    auto missing = discover(PAGE "2");
+    check(missing.state == DL_PROBE_FAILED && !missing.count, "no formats after automatic failure");
+    resolved_media media{};
+    strcpy(media.url, ORIGIN "/broken.m3u8");
+    auto broken = discover(PAGE "1", &media);
+    check(broken.state == DL_PROBE_FAILED && !broken.count, "missing HLS segment blocks browser selection");
+    jobs_snapshot(&view);
+    check(!view.count, "discovery never creates jobs");
+    strcpy(media.url, ORIGIN "/index.m3u8?temporary=yes");
+    strcpy(media.title, "Selected in Add");
+    strcpy(media.referer, PAGE "2");
+    auto selected = discover(PAGE "2", &media);
+    check(selected.source == DL_BROWSER && selected.count, "browser selection passes verification");
+    if (!selected.count) return;
+    int id = jobs_add_format(PAGE "2", &selected.items[0], OUT_DIR, selected.media);
+    auto job = wait_end(id);
+    check(job.state == JOB_DONE && !strcmp(job.url, PAGE "2") && !strcmp(job.media.url, media.url) &&
+          !job.referer[0] && !strcmp(job.title, media.title), "queue uses checked media but keeps original page");
 }
 
 /**
@@ -129,11 +207,14 @@ int main() {
     if (system("ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=320x240:rate=25 -t 3 "
                "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -f hls -hls_time 1 "
                "-hls_playlist_type vod " TEST_DIR "/www/index.m3u8") != 0) return 2;
+    if (system("ffmpeg -y -loglevel error -i " TEST_DIR "/www/index.m3u8 -c copy " TEST_DIR "/www/clip.mp4")) return 2;
     system("cd " TEST_DIR "/www && python3 " TEST_DIR "/server.py >/dev/null 2>&1 &");
     usleep(800 * 1000);
 
     jobs_init();
+    test_discovery();
     test_fallback();
+    test_browser_retry();
     jobs_shutdown();
     system("pkill -f " TEST_DIR "/server.py");
     system("rm -rf " TEST_DIR);

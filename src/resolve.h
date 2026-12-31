@@ -16,7 +16,7 @@
  * The URL is often signed and expires, so do not save it. Resolve the page
  * again for each new attempt.
  */
-typedef struct {
+typedef struct resolved_media {
     char url[1024];         /**< direct media or .m3u8 URL */
     char title[160];        /**< page title, empty when not found */
     char referer[384];      /**< value for the Referer header */

@@ -160,77 +160,28 @@ static void handle_shortcuts(cui_ctx *ui, app_ui *s) {
         ui_selection_clear(s);
 }
 
-/**
- * \brief FNV-1a hash for a short hostname slice.
- */
-static uint32_t host_hash(const char *s, size_t n) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < n; i++) {
-        h ^= (unsigned char)s[i];
-        h *= 16777619u;
+/** \brief Canceling the picker leaves the current formats and folder untouched. */
+static void choose_video(cui_ctx *ui, ui_add_state &add) {
+    resolved_media media{};
+    if (platform_capture_media(add.url, &media, capture_action::select)) {
+        add.format_idx = 0;
+        add.probe_gen = jobs_probe_start(add.url, &media);
+        add.probe = {};
     }
-    return h;
-}
-
-/**
- * \brief True when host is a known HLS page host or one of its subdomains.
- */
-static bool is_capture_host(const char *host) {
-    static const struct { uint32_t hash; size_t len; } bases[] = {
-        { 0x5efe42e3u, 8 },   /* primary host */
-        { 0xcf3d6e58u, 7 },   /* alternate host */
-    };
-    size_t h = strlen(host);
-    for (size_t i = 0; i < sizeof bases / sizeof bases[0]; i++) {
-        size_t n = bases[i].len;
-        if (h == n && host_hash(host, n) == bases[i].hash) return true;
-        if (h > n && host[h - n - 1] == '.' && host_hash(host + h - n, n) == bases[i].hash)
-            return true;
-    }
-    return false;
-}
-
-/**
- * \brief True for a known HLS video page URL that needs a page WebView capture.
- */
-static bool is_capture_page_url(const char *url) {
-    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) return false;
-    const char *p = strstr(url, "://");
-    if (!p) return false;
-    p += 3;
-    const char *end = strpbrk(p, "/?#");
-    size_t hlen = end ? (size_t)(end - p) : strlen(p);
-    if (hlen >= 128) return false;
-    char host[128];
-    memcpy(host, p, hlen);
-    host[hlen] = '\0';
-    char *colon = strrchr(host, ':');
-    if (colon) *colon = '\0';
-    if (!is_capture_host(host)) return false;
-    const char *path = end && *end ? end : "";
-    return strncmp(path, "/videos/", 8) == 0;
-}
-
-/**
- * \brief Chosen probed format, or the Best available fallback.
- */
-static void selected_job_format(const app_ui *s, dl_format *out) {
-    if (s->add.probe_state == DL_PROBE_READY && s->add.probe_count > 0) {
-        int idx = s->add.format_idx;
-        if (idx < 0 || idx >= s->add.probe_count) idx = 0;
-        *out = s->add.probe_items[idx];
-        return;
-    }
-    jobs_best_format(out);
+    cui_request_wakeup(ui, 0.01f);
 }
 
 /**
  * \brief Add a job and select it when the queue was empty.
  */
-static void queue_job(cui_ctx *ui, app_ui *s, const dl_format *fmt, const char *url,
-                      const char *referer, const char *ua, const char *title) {
+static void queue_job(cui_ctx *ui, app_ui *s) {
+    const auto &probe = s->add.probe;
+    int idx = s->add.format_idx;
+    if (probe.state != DL_PROBE_READY || idx < 0 || idx >= probe.count ||
+        strcmp(s->add.url, s->add.probe_url)) return;
     const char *dir = s->add.folder_idx == 1 ? "~/Movies" : s->settings.out_dir;
-    int id = jobs_add_format(url, fmt, dir, referer, ua, title);
+    int id = jobs_add_format(s->add.url, &probe.items[idx], dir, probe.media);
+    s->add.url[0] = '\0';
     if (id < 0) {
         cui_toast(ui, "Already in the queue", .tone = CUI_TONE_WARNING);
         return;
@@ -243,29 +194,27 @@ static void queue_job(cui_ctx *ui, app_ui *s, const dl_format *fmt, const char *
  */
 static void handle_wants(cui_ctx *ui, app_ui *s) {
     job_list *view = s->jobs;
+    if (s->add.want_browser) {
+        s->add.want_browser = false;
+        if (s->add.open) choose_video(ui, s->add);
+    }
     if (s->add.want_add) {
         s->add.want_add = false;
-        dl_format chosen{};
-        selected_job_format(s, &chosen);
-        if (s->add.url[0] && is_capture_page_url(s->add.url)) {
-            if (!platform_capture_supported()) {
-                cui_toast(ui, "Paste the direct .m3u8 link on this platform",
+        if (s->add.url[0]) queue_job(ui, s);
+    }
+    if (s->wants.browser_id) {
+        const int id = s->wants.browser_id;
+        s->wants.browser_id = 0;
+        for (int i = 0; i < view->count; i++) {
+            const job &j = view->items[i];
+            if (j.id != id || j.state != JOB_FAILED) continue;
+            resolved_media media{};
+            if (platform_capture_media(j.url, &media))
+                jobs_retry_with_media(id, media);
+            else
+                cui_toast(ui, "No video captured. The download is unchanged.",
                           .tone = CUI_TONE_WARNING);
-            } else {
-                platform_capture_result cap{};
-                dl_format best;
-                jobs_best_format(&best);
-                if (platform_capture_m3u8(s->add.url, &cap))
-                    queue_job(ui, s, &best, cap.url, cap.referer,
-                              cap.user_agent, cap.title);
-                else
-                    cui_toast(ui, "Page check cancelled or no video link found",
-                              .tone = CUI_TONE_WARNING);
-            }
-            s->add.url[0] = '\0';
-        } else if (s->add.url[0]) {
-            queue_job(ui, s, &chosen, s->add.url, NULL, NULL, NULL);
-            s->add.url[0] = '\0';
+            break;
         }
     }
     if (s->settings.want_save) {
@@ -365,8 +314,8 @@ static void frame(cui_ctx *ui, void *user) {
     if (!s->add.open && s->add.probe_gen) {
         jobs_probe_cancel(s->add.probe_gen);
         s->add.probe_gen = 0;
-        s->add.probe_state = DL_PROBE_IDLE;
-        s->add.probe_count = 0;
+        s->add.probe = {};
+        s->add.format_idx = 0;
         s->add.probe_url[0] = '\0';
     }
     wake_if_busy(ui, view);

@@ -1,12 +1,11 @@
 /**
  * \file webview.cpp
- * \brief WKWebView page capture for HLS video pages.
- *
- * The window is intentionally visible: Cloudflare Turnstile needs a real
- * WebKit session and a human. Once the page sets window.hlsUrl, or its HTML
- * contains the inline assignment, the window closes and the URL is returned.
+ * \brief Interactive media picker. WebKit owns login, the window owns the
+ * candidate history, and only the confirmed row goes to the download manager.
  */
 #include "platform/platform.h"
+#include "resolve.h"
+#include "media_scan.h"
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -14,184 +13,322 @@
 #include <cstdio>
 #include <cstring>
 
-/**
- * \brief Trim ASCII whitespace from an NSString, returning nil when empty.
- */
-static NSString *trimmed_string(NSString *s) {
-    if (!s) return nil;
-    NSString *t = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    return t.length ? t : nil;
+namespace {
+constexpr CGFloat sidebar_width = 320;
+constexpr CGFloat panel_padding = 16;
+constexpr CGFloat control_gap = 8;
+constexpr CGFloat row_height = 64;
+
+/** \brief Reject non-web resources, including blob URLs local to WebKit. */
+static NSURL *web_url(NSString *text) {
+    if (![text isKindOfClass:NSString.class]) return nil;
+    NSURL *url = [NSURL URLWithString:text];
+    if (!url.host.length || !([url.scheme isEqualToString:@"https"] ||
+                              [url.scheme isEqualToString:@"http"])) return nil;
+    return url;
+}
+
+/** \brief Avoid displaying signed query parameters in the list. */
+static NSString *description_for_video(NSDictionary *item) {
+    NSURL *url = web_url(item[@"url"]);
+    NSString *format = url.pathExtension.uppercaseString;
+    if ([format isEqualToString:@"M3U8"]) format = @"HLS";
+    if (!format.length || format.length > 6) format = @"Video";
+    NSMutableArray *parts = [NSMutableArray arrayWithObject:format];
+    if (item[@"seconds"]) {
+        NSInteger seconds = [item[@"seconds"] integerValue];
+        [parts addObject:[NSString stringWithFormat:@"%02ld:%02ld", seconds / 60, seconds % 60]];
+    }
+    if (item[@"resolution"]) [parts addObject:item[@"resolution"]];
+    if (item[@"bytes"]) {
+        [parts addObject:[NSByteCountFormatter stringFromByteCount:[item[@"bytes"] longLongValue]
+                                                       countStyle:NSByteCountFormatterCountStyleFile]];
+    }
+    if ([item[@"playing"] boolValue]) [parts insertObject:@"Playing" atIndex:0];
+    NSString *name = url.lastPathComponent ?: @"";
+    return [NSString stringWithFormat:@"%@\n%@/%@", [parts componentsJoinedByString:@" · "], url.host, name];
 }
 
 /**
- * \brief Owns the capture window, WebView, timer and modal loop state.
+ * \brief Let AppKit route editing commands to the focused WebKit field.
+ * Install only during capture so the main CUI window keeps its shortcuts.
  */
-@interface SnagCaptureDelegate : NSObject <NSWindowDelegate, WKNavigationDelegate>
+static NSMenuItem *install_edit_menu(void) {
+    NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    NSMenuItem *redo = [edit addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"z"];
+    redo.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    [edit addItem:[NSMenuItem separatorItem]];
+    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+
+    NSMenu *bar = NSApp.mainMenu;
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:edit.title action:nil keyEquivalent:@""];
+    item.submenu = edit;
+    [bar insertItem:item atIndex:MIN(1, bar.numberOfItems)];
+    return item;
+}
+} // namespace
+
+
+/** \brief Rows are append-only so playback changes never move the selection. */
+@interface SnagCaptureDelegate : NSObject <NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) WKWebView *webView;
-@property (nonatomic, strong) NSTimer *timer;
-@property (nonatomic, copy) NSString *resultURL;
-@property (nonatomic, copy) NSString *resultReferer;
-@property (nonatomic, copy) NSString *resultUA;
-@property (nonatomic, copy) NSString *resultTitle;
-@property (nonatomic, assign) BOOL finished;
+@property (nonatomic, strong) NSTableView *table;
+@property (nonatomic, strong) NSTextField *heading;
+@property (nonatomic, strong) NSTextField *hint;
+@property (nonatomic, strong) NSButton *urlButton;
+@property (nonatomic, strong) NSButton *downloadButton;
+@property (nonatomic, strong) NSMutableArray<NSString *> *urls;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *videos;
+@property (nonatomic, copy) NSDictionary *result;
 @property (nonatomic, assign) BOOL checking;
+@property (nonatomic, assign) capture_action action;
 - (void)runWithURL:(NSURL *)url;
-- (void)check;
-- (void)finishWithPayload:(NSString *)payload;
-- (void)cancel;
 @end
 
 @implementation SnagCaptureDelegate
 
-/**
- * \brief Build and show the visible capture window, then run its modal loop.
- */
-- (void)runWithURL:(NSURL *)url {
-    NSRect frame = NSMakeRect(0, 0, 960, 720);
-    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                              NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    self.window = [[NSWindow alloc] initWithContentRect:frame styleMask:style
-                                               backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"Complete page check — Snag";
+/** \brief Use native controls for keyboard navigation, selection and both appearances. */
+- (NSScrollView *)videoList {
+    self.table = [[NSTableView alloc] init];
+    self.table.headerView = nil;
+    self.table.rowHeight = row_height;
+    self.table.allowsMultipleSelection = NO;
+    self.table.allowsEmptySelection = YES;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"video"];
+    column.width = sidebar_width - 2 * panel_padding;
+    column.resizingMask = NSTableColumnAutoresizingMask;
+    [self.table addTableColumn:column];
+    NSScrollView *scroll = [[NSScrollView alloc] init];
+    scroll.hasVerticalScroller = YES;
+    scroll.documentView = self.table;
+    return scroll;
+}
+
+- (NSStackView *)sidebar {
+    self.heading = [NSTextField labelWithString:@"Detected videos (0)"];
+    self.heading.font = [NSFont preferredFontForTextStyle:NSFontTextStyleHeadline options:@{}];
+    self.hint = [NSTextField wrappingLabelWithString:@"Play a video to find available streams."];
+    self.hint.textColor = NSColor.secondaryLabelColor;
+    self.urlButton = [NSButton buttonWithTitle:@"Copy URL" target:self action:@selector(copyURL:)];
+    NSString *title = self.action == capture_action::select ? @"Use selected video" : @"Download selected";
+    self.downloadButton = [NSButton buttonWithTitle:title target:self action:@selector(download:)];
+    self.urlButton.enabled = NO;
+    self.downloadButton.enabled = NO;
+    NSStackView *actions = [NSStackView stackViewWithViews:@[self.urlButton, self.downloadButton]];
+    actions.spacing = control_gap;
+    NSScrollView *list = [self videoList];
+    NSStackView *panel = [NSStackView stackViewWithViews:@[self.heading, list, self.hint, actions]];
+    panel.orientation = NSUserInterfaceLayoutOrientationVertical;
+    panel.alignment = NSLayoutAttributeLeading;
+    panel.spacing = panel_padding;
+    panel.edgeInsets = NSEdgeInsetsMake(panel_padding, panel_padding, panel_padding, panel_padding);
+    panel.translatesAutoresizingMaskIntoConstraints = NO;
+    [panel.widthAnchor constraintEqualToConstant:sidebar_width].active = YES;
+    [list.widthAnchor constraintEqualToAnchor:panel.widthAnchor constant:-2 * panel_padding].active = YES;
+    [self.hint.widthAnchor constraintEqualToAnchor:list.widthAnchor].active = YES;
+    return panel;
+}
+
+- (void)buildWindow {
+    self.urls = [NSMutableArray array];
+    self.videos = [NSMutableDictionary dictionary];
+    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable;
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1200, 720)
+                                             styleMask:style backing:NSBackingStoreBuffered defer:NO];
+    self.window.title = @"Choose a video — Snag";
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
-    self.window.contentMinSize = NSMakeSize(640, 480);
+    self.window.contentMinSize = NSMakeSize(800, 480);
     [self.window center];
-
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
-    self.webView = [[WKWebView alloc] initWithFrame:self.window.contentView.bounds configuration:cfg];
-    self.webView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    self.webView.navigationDelegate = self;
-    [self.window.contentView addSubview:self.webView];
+    self.webView = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:cfg];
+    self.webView.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView *root = self.window.contentView;
+    NSView *panel = [self sidebar];
+    [root addSubview:self.webView];
+    [root addSubview:panel];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.webView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        [self.webView.topAnchor constraintEqualToAnchor:root.topAnchor],
+        [self.webView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
+        [self.webView.trailingAnchor constraintEqualToAnchor:panel.leadingAnchor],
+        [panel.topAnchor constraintEqualToAnchor:root.topAnchor],
+        [panel.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
+        [panel.trailingAnchor constraintEqualToAnchor:root.trailingAnchor]
+    ]];
+}
 
+- (void)runWithURL:(NSURL *)url {
+    [self buildWindow];
     [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
-    self.timer = [NSTimer timerWithTimeInterval:0.5 target:self selector:@selector(check)
-                                       userInfo:nil repeats:YES];
-    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSModalPanelRunLoopMode];
-    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSDefaultRunLoopMode];
-
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.5 target:self selector:@selector(check:)
+                                           userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     [NSApp activateIgnoringOtherApps:YES];
+    NSMenuItem *edit = install_edit_menu();
     [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.webView];
     [NSApp runModalForWindow:self.window];
-    [self.timer invalidate];
-    self.timer = nil;
-    [self.window orderOut:nil];
-    [self.window close];
+    [edit.menu removeItem:edit];
+    [timer invalidate];
     self.window.delegate = nil;
-    self.webView.navigationDelegate = nil;
+    [self.window close];
     self.window = nil;
     self.webView = nil;
-    [NSApp activateIgnoringOtherApps:YES];
     for (NSWindow *w in NSApp.windows) {
         if (w.isVisible) { [w makeKeyAndOrderFront:nil]; break; }
     }
 }
 
-/**
- * \brief Close gesture: stop the modal loop and report cancellation.
- */
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    (void)sender;
-    [self cancel];
+    [NSApp stopModal];
     return NO;
 }
 
-/**
- * \brief Poll the page for window.hlsUrl or the inline hlsUrl assignment.
- */
-- (void)check {
-    if (self.finished || self.checking || !self.webView) return;
+
+/** \brief Keep metadata with the originating page, even after navigating away. */
+- (void)mergeSnapshot:(NSDictionary *)snapshot {
+    if (![snapshot[@"videos"] isKindOfClass:NSArray.class]) return;
+    NSMutableSet *playing = [NSMutableSet set];
+    BOOL changed = NO;
+    for (NSDictionary *item in snapshot[@"videos"]) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSString *url = item[@"url"];
+        if (!web_url(url)) continue;
+        NSDictionary *old = self.videos[url];
+        if (!old) [self.urls addObject:url];
+        NSMutableDictionary *video = old ? [old mutableCopy] : [NSMutableDictionary dictionary];
+        [video addEntriesFromDictionary:item];
+        if (!old || [item[@"playing"] boolValue]) {
+            for (NSString *key in @[@"page", @"title", @"ua"])
+                if ([snapshot[key] isKindOfClass:NSString.class]) video[key] = snapshot[key];
+        }
+        if ([video[@"playing"] boolValue]) [playing addObject:url];
+        if (![video isEqual:old]) {
+            self.videos[url] = video;
+            changed = YES;
+        }
+    }
+    for (NSString *url in self.urls) {
+        if (![self.videos[url][@"playing"] boolValue] || [playing containsObject:url]) continue;
+        NSMutableDictionary *video = [self.videos[url] mutableCopy];
+        video[@"playing"] = @NO;
+        self.videos[url] = video;
+        changed = YES;
+    }
+    if (!changed) return;
+    self.heading.stringValue = [NSString stringWithFormat:@"Detected videos (%lu)", self.urls.count];
+    NSIndexSet *selection = self.table.selectedRowIndexes;
+    [self.table reloadData];
+    if (selection.count) [self.table selectRowIndexes:selection byExtendingSelection:NO];
+    [self updateActions];
+}
+
+- (void)check:(NSTimer *)timer {
+    if (self.checking) return;
     self.checking = YES;
-    static NSString *const js =
-        @"(function(){"
-        "var u='';try{u=String(window.hlsUrl||'');}catch(e){}"
-        "if(!u){var h=document.documentElement?document.documentElement.outerHTML:'';"
-        "var m=h.match(/hlsUrl\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"]/);if(m)u=m[1];}"
-        "u=u.trim();if(!u||!/^https?:\\/\\//i.test(u))return '';"
-        "var o={url:u,page:location.href||'',ua:navigator.userAgent||'',title:document.title||''};"
-        "return JSON.stringify(o);"
-        "})()";
     __weak SnagCaptureDelegate *weakSelf = self;
-    [self.webView evaluateJavaScript:js completionHandler:^(id value, NSError *error) {
-        SnagCaptureDelegate *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf.checking = NO;
-        if (error || ![value isKindOfClass:[NSString class]]) return;
-        NSString *payload = (NSString *)value;
-        if (payload.length) [strongSelf finishWithPayload:payload];
+    [self.webView evaluateJavaScript:[NSString stringWithUTF8String:media_scan]
+                  completionHandler:^(id value, NSError *error) {
+        SnagCaptureDelegate *owner = weakSelf;
+        owner.checking = NO;
+        if (!error && [value isKindOfClass:NSDictionary.class]) [owner mergeSnapshot:value];
     }];
 }
 
-/**
- * \brief Decode the JSON payload, store its fields, and end the modal loop.
- */
-- (void)finishWithPayload:(NSString *)payload {
-    if (self.finished) return;
-    NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
-    NSDictionary *obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![obj isKindOfClass:[NSDictionary class]]) return;
-    NSString *url = trimmed_string(obj[@"url"]);
-    if (!url.length) return;
-    self.resultURL = url;
-    self.resultReferer = trimmed_string(obj[@"page"]);
-    self.resultUA = trimmed_string(obj[@"ua"]);
-    self.resultTitle = trimmed_string(obj[@"title"]);
-    self.finished = YES;
-    [NSApp stopModal];
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return self.urls.count;
 }
 
-/**
- * \brief Mark the capture cancelled and end the modal loop.
- */
-- (void)cancel {
-    if (self.finished) return;
-    self.finished = YES;
-    self.resultURL = nil;
-    [NSApp stopModal];
+- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+    NSTableCellView *cell = [table makeViewWithIdentifier:column.identifier owner:self];
+    if (!cell) {
+        cell = [[NSTableCellView alloc] init];
+        cell.identifier = column.identifier;
+        NSTextField *label = [NSTextField labelWithString:@""];
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        label.maximumNumberOfLines = 2;
+        label.cell.usesSingleLineMode = NO;
+        label.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        [cell addSubview:label];
+        cell.textField = label;
+        [NSLayoutConstraint activateConstraints:@[
+            [label.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:control_gap],
+            [label.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-control_gap],
+            [label.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor]
+        ]];
+    }
+    NSString *url = self.urls[row];
+    cell.textField.stringValue = description_for_video(self.videos[url]);
+    cell.toolTip = url;
+    return cell;
 }
 
-/**
- * \brief Load failed: keep the window open so the user can see the error or check.
- */
-- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation
-     withError:(NSError *)error {
-    (void)webView; (void)navigation; (void)error;
+- (void)tableViewSelectionDidChange:(NSNotification *)notification {
+    [self updateActions];
+}
+
+- (NSDictionary *)selectedVideo {
+    NSInteger row = self.table.selectedRow;
+    return row >= 0 && row < (NSInteger)self.urls.count ? self.videos[self.urls[row]] : nil;
+}
+
+- (void)updateActions {
+    NSString *url = [self selectedVideo][@"url"];
+    self.urlButton.enabled = url != nil;
+    self.downloadButton.enabled = url && strlen(url.UTF8String) < sizeof(resolved_media::url);
+    if (!url) self.hint.stringValue = @"Select a video. The list updates during playback.";
+    else if (!self.downloadButton.enabled) self.hint.stringValue = @"Link too long for Snag. Copy the URL instead.";
+    else self.hint.stringValue = web_url(url).host;
+}
+
+- (void)copyURL:(id)sender {
+    NSString *url = [self selectedVideo][@"url"];
+    if (!url) return;
+    [NSPasteboard.generalPasteboard clearContents];
+    [NSPasteboard.generalPasteboard setString:url forType:NSPasteboardTypeString];
+    self.hint.stringValue = @"URL copied";
+}
+
+- (void)download:(id)sender {
+    if (!self.downloadButton.enabled) return;
+    self.result = [self selectedVideo];
+    if (self.result) [NSApp stopModal];
 }
 
 @end
 
-/**
- * \brief macOS implements page capture with WKWebView.
- */
+
 bool platform_capture_supported(void) {
     return true;
 }
 
-/**
- * \brief Open the page in a modal WKWebView and capture its m3u8 URL.
- */
-bool platform_capture_m3u8(const char *page_url, platform_capture_result *out) {
-    if (!page_url || !*page_url || !out) return false;
-    std::memset(out, 0, sizeof *out);
+bool platform_capture_media(const char *page_url, resolved_media *out, capture_action action) {
+    if (!page_url || !out) return false;
+    *out = {};
     @autoreleasepool {
+        NSURL *url = web_url([NSString stringWithUTF8String:page_url]);
+        if (!url) return false;
         NSApplication *app = [NSApplication sharedApplication];
         if (app.activationPolicy != NSApplicationActivationPolicyRegular)
             [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        NSString *s = [NSString stringWithUTF8String:page_url];
-        NSURL *url = s ? [NSURL URLWithString:s] : nil;
-        if (!url || !url.scheme || !url.host) return false;
-        SnagCaptureDelegate *d = [[SnagCaptureDelegate alloc] init];
-        [d runWithURL:url];
-        if (!d.resultURL) return false;
-        std::snprintf(out->url, sizeof out->url, "%s", d.resultURL.UTF8String);
-        std::snprintf(out->referer, sizeof out->referer, "%s",
-                      d.resultReferer ? d.resultReferer.UTF8String : "");
-        std::snprintf(out->user_agent, sizeof out->user_agent, "%s",
-                      d.resultUA ? d.resultUA.UTF8String : "");
-        std::snprintf(out->title, sizeof out->title, "%s",
-                      d.resultTitle ? d.resultTitle.UTF8String : "");
-        return out->url[0] != '\0';
+        SnagCaptureDelegate *picker = [[SnagCaptureDelegate alloc] init];
+        picker.action = action;
+        [picker runWithURL:url];
+        NSDictionary<NSString *, NSString *> *result = picker.result;
+        if (!result) return false;
+        std::snprintf(out->url, sizeof out->url, "%s", result[@"url"].UTF8String);
+        std::snprintf(out->referer, sizeof out->referer, "%s", result[@"page"].UTF8String ?: "");
+        std::snprintf(out->user_agent, sizeof out->user_agent, "%s", result[@"ua"].UTF8String ?: "");
+        std::snprintf(out->title, sizeof out->title, "%s", result[@"title"].UTF8String ?: "");
+        return true;
     }
 }

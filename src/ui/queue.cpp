@@ -11,6 +11,7 @@
 #include "cui_cpp.h"
 #include "job_presentation.h"
 #include "platform/mac_theme.h"
+#include "platform/platform.h"
 #include "tokens.h"
 #include "widgets.h"
 
@@ -254,76 +255,32 @@ static double total_speed(const app_ui *s) {
 
 
 /**
- * \brief The contextual quick action: one icon button, always visible.
- */
-static void quick_action(cui_ctx *ui, app_ui *s, const job *j, int index) {
-    switch (j->state) {
-    case JOB_DOWNLOADING:
-    case JOB_MERGING:
-        if (cui_icon_button(ui, CUI_ICON_PAUSE, .variant = CUI_BUTTON_GHOST,
-                            .size = CUI_SIZE_SM, .tooltip = "Pause"))
-            s->wants.pause = index;
-        break;
-    case JOB_PAUSED:
-        if (cui_icon_button(ui, CUI_ICON_PLAY, .variant = CUI_BUTTON_GHOST,
-                            .size = CUI_SIZE_SM, .tooltip = "Resume"))
-            s->wants.resume = index;
-        break;
-    case JOB_FAILED:
-        if (cui_icon_button(ui, CUI_ICON_REFRESH_CW, .variant = CUI_BUTTON_GHOST,
-                            .size = CUI_SIZE_SM, .tooltip = "Retry"))
-            s->wants.retry = index;
-        break;
-    case JOB_DONE:
-        if (cui_icon_button(ui, CUI_ICON_FOLDER_OPEN, .variant = CUI_BUTTON_GHOST,
-                            .size = CUI_SIZE_SM, .tooltip = "Open folder"))
-            s->wants.reveal = index;
-        break;
-    case JOB_QUEUED:
-        if (cui_icon_button(ui, CUI_ICON_X, .variant = CUI_BUTTON_GHOST,
-                            .size = CUI_SIZE_SM, .tooltip = "Remove from queue",
-                            .color = CUI_COLOR_DANGER))
-            s->wants.cancel = index;
-        break;
-    }
-}
-
-/**
- * \brief The row action cell: quick action plus the full menu.
- *
- * The caller must already be inside this row's id scope so the buttons and
- * the menu of each row keep their own state.
+ * \brief Commands target the row that opened the menu, not the batch selection.
  */
 static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
-    cui_row(ui, .width = CUI_FILL, .gap = 2,
-            .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END) {
-        quick_action(ui, s, j, index);
-        cui_menu(ui, "More actions", .variant = CUI_BUTTON_GHOST,
-                 .placement = CUI_PLACE_BOTTOM_END, .icon_only = true) {
-            if (j->state == JOB_DOWNLOADING || j->state == JOB_MERGING) {
-                if (cui_menu_item(ui, "Pause", .icon = CUI_ICON_PAUSE))
-                    s->wants.pause = index;
-            } else if (j->state == JOB_PAUSED) {
-                if (cui_menu_item(ui, "Resume", .icon = CUI_ICON_PLAY))
-                    s->wants.resume = index;
-            } else if (j->state == JOB_FAILED) {
-                if (cui_menu_item(ui, "Retry", .icon = CUI_ICON_REFRESH_CW))
-                    s->wants.retry = index;
-            }
-            if (cui_menu_item(ui, "Open folder", .icon = CUI_ICON_FOLDER_OPEN))
-                s->wants.reveal = index;
-            if (cui_menu_item(ui, "Copy link", .icon = CUI_ICON_COPY)) {
-                cui_set_clipboard_text(ui, j->url);
-                cui_toast(ui, "Link copied", .tone = CUI_TONE_SUCCESS);
-            }
-            cui_menu_separator(ui);
-            const char *remove = j->state == JOB_QUEUED ? "Remove from queue"
-                               : (j->state == JOB_DONE || j->state == JOB_FAILED)
-                                     ? "Remove from list" : "Cancel and delete part";
-            if (cui_menu_item(ui, remove, .icon = CUI_ICON_TRASH_2, .danger = true))
-                s->wants.cancel = index;
-        }
+    if (j->state == JOB_DOWNLOADING || j->state == JOB_MERGING) {
+        if (cui_menu_item(ui, "Pause", .icon = CUI_ICON_PAUSE)) s->wants.pause = index;
+    } else if (j->state == JOB_PAUSED) {
+        if (cui_menu_item(ui, "Resume", .icon = CUI_ICON_PLAY)) s->wants.resume = index;
+    } else if (j->state == JOB_FAILED) {
+        if (cui_menu_item(ui, "Retry", .icon = CUI_ICON_REFRESH_CW)) s->wants.retry = index;
+        if (platform_capture_supported() &&
+            (!strncmp(j->url, "https://", 8) || !strncmp(j->url, "http://", 7)) &&
+            cui_menu_item(ui, "Try in browser", .icon = CUI_ICON_GLOBE))
+            s->wants.browser_id = j->id;
     }
+    if (cui_menu_item(ui, "Open folder", .icon = CUI_ICON_FOLDER_OPEN))
+        s->wants.reveal = index;
+    if (cui_menu_item(ui, "Copy link", .icon = CUI_ICON_COPY)) {
+        cui_set_clipboard_text(ui, j->url);
+        cui_toast(ui, "Link copied", .tone = CUI_TONE_SUCCESS);
+    }
+    cui_menu_separator(ui);
+    const char *remove = j->state == JOB_QUEUED ? "Remove from queue"
+                       : (j->state == JOB_DONE || j->state == JOB_FAILED)
+                             ? "Remove from list" : "Cancel and delete part";
+    if (cui_menu_item(ui, remove, .icon = CUI_ICON_TRASH_2, .danger = true))
+        s->wants.cancel = index;
 }
 
 
@@ -386,7 +343,7 @@ static void row_metrics(cui_ctx *ui, const job *j) {
 }
 
 /**
- * \brief One row of the list: icon, name, progress, size, speed, status, actions.
+ * \brief Keep selection on the row canvas and commands in the trailing menu.
  */
 static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index) {
     bool checked = ui_selection_has(s, j->id);
@@ -404,7 +361,10 @@ static void job_row(cui_ctx *ui, app_ui *s, const job *j, int index) {
                 .gap = tok::space_3, .align = CUI_ALIGN_CENTER) {
             row_identity(ui, j);
             row_metrics(ui, j);
-            cui_box(ui, .width = CUI_PX(64)) { row_actions(ui, s, j, index); }
+            cui_menu(ui, "More actions", .variant = CUI_BUTTON_GHOST,
+                     .placement = CUI_PLACE_BOTTOM_END, .icon_only = true) {
+                row_actions(ui, s, j, index);
+            }
         }
     }
     cui_pop_id(ui);

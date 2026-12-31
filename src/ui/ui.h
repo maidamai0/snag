@@ -37,9 +37,8 @@ typedef struct {
     bool want_add;              /**< the dialog was submitted */
     char probe_url[512];        /**< URL the active probe was started for */
     unsigned probe_gen;         /**< nonzero while a format probe owns the slot */
-    dl_probe_state probe_state; /**< probe state copied from the manager */
-    int probe_count;            /**< entries in probe_items */
-    dl_format probe_items[DL_PROBE_MAX_FORMATS]; /**< probed format choices */
+    bool want_browser;          /**< open the picker without submitting */
+    dl_formats_snapshot probe;  /**< only valid for probe_url */
 } ui_add_state;
 
 /**
@@ -74,6 +73,7 @@ typedef struct {
     bool clear_finished;
     bool batch_pause;           /**< pause every selected job */
     bool batch_resume;          /**< resume every selected job */
+    int browser_id;             /**< failed job to open in WebView, or zero */
     bool batch_retry;           /**< retry every selected job */
     bool batch_cancel;          /**< remove every selected job */
     int reveal;                 /**< job index to reveal, or -1 */

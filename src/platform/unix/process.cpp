@@ -51,6 +51,9 @@ bool proc_spawn(const char *const *argv, bool capture, child_proc *out) {
         _exit(127);
     }
 
+    /* A link edit can cancel immediately after spawn, before the child's
+       setpgid runs. Establish the group from both sides of fork. */
+    setpgid(pid, pid);
     if (capture) {
         close(fds[1]);
         fcntl(fds[0], F_SETFL, O_NONBLOCK);

@@ -1,6 +1,6 @@
 /**
  * \file detail.c
- * \brief The detail pane for the selected job: thumbnail, facts, actions, log.
+ * \brief The detail pane for the selected job: thumbnail, facts, error and log.
  */
 #include <stdio.h>
 #include <string.h>
@@ -137,44 +137,15 @@ static void detail_facts(cui_ctx *ui, const job *j) {
 }
 
 /**
- * \brief State-dependent main action, Open folder and the quiet remove action.
- */
-static void detail_actions(cui_ctx *ui, app_ui *s, const job *j) {
-    cui_row(ui, .gap = tok::space_2) {
-        bool running = j->state == JOB_DOWNLOADING || j->state == JOB_MERGING;
-        if (running) {
-            if (cui_button(ui, "Pause", .size = CUI_SIZE_SM)) s->wants.pause = s->selected;
-        } else if (j->state == JOB_PAUSED) {
-            if (cui_button(ui, "Resume", .size = CUI_SIZE_SM)) s->wants.resume = s->selected;
-        } else if (j->state == JOB_FAILED) {
-            if (cui_button(ui, "Retry", .size = CUI_SIZE_SM)) s->wants.retry = s->selected;
-        }
-        if (j->state == JOB_DONE) {
-            if (cui_button(ui, "Open folder", .size = CUI_SIZE_SM))
-                s->wants.reveal = s->selected;
-        } else if (j->state != JOB_QUEUED) {
-            if (cui_button(ui, "Open folder", .variant = CUI_BUTTON_GHOST,
-                           .size = CUI_SIZE_SM))
-                s->wants.reveal = s->selected;
-        }
-        const char *remove = j->state == JOB_QUEUED ? "Remove from queue"
-                           : j->state == JOB_DONE ? "Remove from list" : "Cancel";
-        if (cui_button(ui, remove, .variant = CUI_BUTTON_GHOST,
-                       .size = CUI_SIZE_SM, .color = CUI_COLOR_DANGER))
-            s->wants.cancel = s->selected;
-    }
-}
-
-/**
  * \brief The recorded error text, shown only for failed jobs.
  */
 static void detail_error(cui_ctx *ui, const job *j) {
-    if (j->state != JOB_FAILED || !j->error[0]) return;
-    cui_column(ui, .width = CUI_FILL, .pad = tok::space_3,
+    if (j->state != JOB_FAILED) return;
+    cui_column(ui, .width = CUI_FILL, .pad = tok::space_3, .gap = tok::space_2,
                .bg = CUI_COLOR_SURFACE_MUTED,
                .radius = tok::radius_md) {
-        cui_text(ui, j->error, .size = 13, .color = CUI_COLOR_DANGER,
-                 .width = CUI_PX(LOG_TEXT_W));
+        cui_text(ui, j->error[0] ? j->error : "Download failed", .size = 13,
+                 .color = CUI_COLOR_DANGER, .width = CUI_PX(LOG_TEXT_W));
     }
 }
 
@@ -202,12 +173,11 @@ static void detail_output(cui_ctx *ui, const job *j) {
 /**
  * \brief Everything the pane shows when a job is selected.
  */
-static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
+static void detail_body(cui_ctx *ui, const job *j) {
     cui_column(ui, .width = CUI_FILL, .gap = tok::space_4) {
         detail_thumbnail(ui, j);
         detail_header(ui, j);
         detail_facts(ui, j);
-        detail_actions(ui, s, j);
         cui_separator(ui);
         detail_error(ui, j);
         detail_output(ui, j);
@@ -215,7 +185,7 @@ static void detail_body(cui_ctx *ui, app_ui *s, const job *j) {
 }
 
 /**
- * \brief The floating detail panel: thumbnail on top, facts and actions below.
+ * \brief The floating detail panel: thumbnail on top, facts and log below.
  */
 void ui_detail(cui_ctx *ui, app_ui *s) {
     if (s->selected < 0 || s->selected >= s->jobs->count) return;
@@ -226,6 +196,6 @@ void ui_detail(cui_ctx *ui, app_ui *s) {
                .border_color = CUI_COLOR_BORDER_SUBTLE, .border = 1,
                .radius = tok::radius_md,
                .scroll_y = true, .clip = true) {
-        detail_body(ui, s, &s->jobs->items[s->selected]);
+        detail_body(ui, &s->jobs->items[s->selected]);
     }
 }

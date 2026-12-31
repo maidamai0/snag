@@ -2,10 +2,20 @@
 
 Desktop download manager built with [CUI](https://github.com/yappologistic/CUI).
 It queues video and audio links and downloads them with `yt-dlp` + `aria2c`.
-Direct `.m3u8` (HLS) links work on every platform. On macOS, supported video
-pages open a WebView window for the page check, then queue the extracted
-stream URL. When `yt-dlp` cannot read a page, Snag tries its own page resolvers
-(`src/resolve.cpp`) to find the stream.
+
+**Add download** checks the link before queueing. Snag requests a small byte
+range to identify direct media, then uses `yt-dlp` for extraction and format
+checks when needed. If that fails, Snag tries a matching built-in resolver.
+These checks test access now; links can expire before a download finishes.
+
+On macOS, choose **Try in browser** at any point after pasting a web link.
+Sign in if needed, play the video, then choose a stream in **Detected videos**.
+The list keeps earlier streams and ads. **Use selected video** returns to Add
+for verification. Choose a format and folder, then click **Add to queue**.
+Closing the browser without choosing leaves the dialog unchanged.
+
+For a failed job, choose **⋯ → Try in browser** and **Download selected** to
+retry the same job. Some players do not expose a downloadable URL.
 Website: <https://maidamai0.github.io/snag/>
 
 ## Platforms

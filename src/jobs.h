@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "resolve.h"
+
 #define DL_MAX_JOBS 128
 #define DL_SETTINGS_OUT_DIR 256
 
@@ -80,23 +82,23 @@ typedef enum {
     DL_PROBE_FAILED,
 } dl_probe_state;
 
-/**
- * \brief Snapshot of the current probe result.
- */
+/** \brief Identify the source being checked, not the download executable. */
+enum dl_source { DL_DIRECT, DL_YTDLP, DL_RESOLVER, DL_BROWSER };
+
+/** \brief Only READY snapshots contain choices that passed a download test. */
 typedef struct {
     dl_probe_state state;
+    dl_source source;
+    resolved_media media; /**< Temporary stream and headers, never queue metadata. */
     int count;
     dl_format items[DL_PROBE_MAX_FORMATS];
 } dl_formats_snapshot;
 
 /**
- * \brief Start a background yt-dlp format probe for url.
- *
- * The manager thread runs yt-dlp and parses the formats; the window thread
- * polls jobs_probe_get with the returned generation. A new start cancels the
- * previous probe.
+ * \brief Cancel the previous check and start discovery for a page. A browser
+ * selection checks only that stream, never a different video on the page.
  */
-unsigned jobs_probe_start(const char *url, const char *referer, const char *user_agent);
+unsigned jobs_probe_start(const char *url, const resolved_media *selection = nullptr);
 
 /**
  * \brief Cancel a running probe when its generation still matches.
@@ -126,11 +128,10 @@ int jobs_probe_take_formats(dl_format *out, int cap);
  */
 typedef struct {
     int id;                 /**< stable for the life of the job; control calls use it */
-    char url[384];
+    char url[512];
     char referer[384];      /**< page URL passed as yt-dlp Referer; empty for direct jobs */
     char user_agent[256];   /**< page user agent passed to yt-dlp; empty for default */
-    char media_url[1024];   /**< runtime: URL from resolve.h, used instead of url; it
-                                 expires, so it is never saved and each start clears it */
+    resolved_media media;   /**< One attempt only. Never persist signed URLs or capture headers. */
     char title[160];
     char source[96];        /**< host and chosen format, shown under the title */
     char dir[256];
@@ -224,10 +225,11 @@ int jobs_add_ex(const char *url, int format, const char *dir,
  * \brief Queue a job with an explicit probed format choice.
  *
  * The label, selector and merge flag are saved with the job so the row and
- * detail pane show the real format after a restart.
+ * detail pane show the real format after a restart. Temporary media is attached
+ * before the manager can start the job, and never replaces the original URL.
  */
 int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
-                    const char *referer, const char *user_agent, const char *title);
+                    const resolved_media &media);
 
 /**
  * \brief Stop a running job's process group with SIGSTOP.
@@ -260,6 +262,12 @@ void jobs_cancel(int id);
  * job starts again on a later manager tick.
  */
 void jobs_retry(int id);
+
+/**
+ * \brief Requeue only a still-failed job, keeping its original page for later retries.
+ * The browser must finish before this call; no UI runs under the manager lock.
+ */
+void jobs_retry_with_media(int id, const resolved_media &media);
 
 /**
  * \brief Pause every running job that has a live child.

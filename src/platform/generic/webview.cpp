@@ -14,8 +14,8 @@ bool platform_capture_supported(void) {
 /**
  * \brief Stub: page capture is unavailable on this platform.
  */
-bool platform_capture_m3u8(const char *page_url, platform_capture_result *out) {
+bool platform_capture_media(const char *page_url, resolved_media *out, capture_action) {
     (void)page_url;
-    if (out) out->url[0] = '\0';
+    (void)out;
     return false;
 }
