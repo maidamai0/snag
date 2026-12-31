@@ -135,8 +135,12 @@ typedef struct {
     char title[160];
     char source[96];        /**< host and chosen format, shown under the title */
     char dir[256];
-    char out_path[384];
-    char part_path[384];    /**< the ".part" file, removed on cancel, kept on retry */
+    char out_path[1024];
+    char stage[640];        /**< Private workspace, reused on resume. */
+    char staged_name[768];  /**< Final basename reported after merging. */
+    char suggested_name[256];
+    bool needs_name;        /**< Download complete, awaiting exclusive save. */
+    char part_path[1024];    /**< the ".part" file, removed on cancel, kept on retry */
     int format;             /**< legacy format index, kept for old queue files */
     char format_label[DL_FORMAT_LABEL_MAX];       /**< chosen format label */
     char format_selector[DL_FORMAT_SELECTOR_MAX]; /**< chosen yt-dlp -f value */
@@ -247,6 +251,10 @@ void jobs_pause(int id);
  * into the same folder, resuming is ignored to keep the output files sound.
  */
 void jobs_resume(int id);
+
+/** \brief Save an already downloaded file without replacing another file.
+ * Returns a user-facing error on failure, or nullptr on success. */
+const char *jobs_save_as(int id, const char *name);
 
 /**
  * \brief Kill the job's process group, delete its part files and drop the row.

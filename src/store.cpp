@@ -14,7 +14,7 @@
 #include "platform/platform.h"
 
 static const char QUEUE_MAGIC[4] = { 'D', 'L', 'Q', 'B' };
-static const uint32_t QUEUE_VERSION = 3;
+static const uint32_t QUEUE_VERSION = 4;
 
 /**
  * \brief Fill a path inside the platform config directory.
@@ -204,6 +204,10 @@ static void encode_job(queue_writer &out, const job *j) {
     rec.u32(j->format_merge ? 1u : 0u);
     rec.f64(j->done_bytes);
     rec.f64(j->size_bytes);
+    rec.str(j->stage, sizeof j->stage);
+    rec.str(j->staged_name, sizeof j->staged_name);
+    rec.str(j->suggested_name, sizeof j->suggested_name);
+    rec.u32(j->needs_name ? 1u : 0u);
     out.u32((uint32_t)rec.data.size());
     out.bytes(rec.data.data(), rec.data.size());
 }
@@ -246,6 +250,12 @@ static bool decode_job(const unsigned char *p, size_t n, uint32_t version, job *
         j->format_merge = legacy.merge;
     }
     if (!rec.f64(j->done_bytes) || !rec.f64(j->size_bytes)) return false;
+    if (version >= 4) {
+        uint32_t pending = 0;
+        if (!rec.str(j->stage, sizeof j->stage) || !rec.str(j->staged_name, sizeof j->staged_name) ||
+            !rec.str(j->suggested_name, sizeof j->suggested_name) || !rec.u32(pending)) return false;
+        j->needs_name = pending && j->state == JOB_PAUSED;
+    }
     j->eta_seconds = -1;
     if (j->state == JOB_DONE) j->progress = 1.0f;
     return rec.ok;

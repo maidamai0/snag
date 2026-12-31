@@ -43,8 +43,8 @@ static const char *expand_home(const char *p, char *buf, size_t cap) {
  */
 static void reveal_job(const job *j) {
     char path[512];
-    const char *target = j->out_path[0] ? j->out_path : expand_home(j->dir, path, sizeof path);
-    platform_reveal(target, j->out_path[0] != '\0');
+    bool saved = j->state == JOB_DONE && j->out_path[0];
+    platform_reveal(saved ? j->out_path : expand_home(j->dir, path, sizeof path), saved);
 }
 
 /**
@@ -279,6 +279,68 @@ static void wake_if_busy(cui_ctx *ui, const job_list *view) {
 }
 
 
+/** \brief Defer prompts per job, not per row index. Remove stale IDs as rows leave. */
+static const job *pending_filename(app_ui *s) {
+    auto &r = s->rename;
+    const job *next = nullptr;
+    int kept[DL_MAX_JOBS];
+    int count = 0;
+    for (int i = 0; i < s->jobs->count; ++i) {
+        const auto &j = s->jobs->items[i];
+        if (!j.needs_name) continue;
+        bool later = false;
+        for (int k = 0; k < r.count; ++k) if (r.later[k] == j.id) later = true;
+        if (r.request == j.id || r.id == j.id) next = &j;
+        else if (later) kept[count++] = j.id;
+        else if (!next) next = &j;
+    }
+    r.request = 0;
+    r.count = count;
+    memcpy(r.later, kept, count * sizeof(int));
+    return next;
+}
+
+/** \brief Keep the file in staging until Save succeeds, including on Escape. */
+static bool filename_dialog(cui_ctx *ui, app_ui *s) {
+    auto &r = s->rename;
+    const job *j = pending_filename(s);
+    if (!j) { r.id = 0; return false; }
+    if (r.id != j->id) {
+        r.id = j->id;
+        ++r.seq;
+        snprintf(r.name, sizeof r.name, "%s", j->suggested_name);
+        snprintf(r.error, sizeof r.error, "%s", j->suggested_name[0] ? "" : j->error);
+    }
+    bool open = true;
+    cui_dialog(ui, "Choose a filename", &open, .width = 480) {
+        bool save = false;
+        cui_column(ui, .width = CUI_FILL, .gap = ui_tokens::space_3) {
+            cui_text(ui, j->staged_name, .font = CUI_FONT_MEDIUM, .width = CUI_FILL);
+            cui_text(ui, "Choose a different name to keep both files.",
+                     .size = 13, .color = CUI_COLOR_TEXT_SECONDARY);
+            char key[48];
+            snprintf(key, sizeof key, "save-name-%u", r.seq);
+            int typed = cui_input(ui, key, r.name, sizeof r.name, .label = "Filename",
+                                  .autofocus = true, .width = CUI_FILL);
+            if (typed & CUI_CHANGED) r.error[0] = 0;
+            save = typed & CUI_SUBMITTED;
+            if (r.error[0]) cui_text(ui, r.error, .size = 13, .color = CUI_COLOR_DANGER);
+        }
+        cui_dialog_footer(ui) {
+            if (cui_button(ui, "Decide later", .variant = CUI_BUTTON_GHOST)) open = false;
+            if (cui_button(ui, "Save", .variant = CUI_BUTTON_PRIMARY, .disabled = !r.name[0])) save = true;
+        }
+        if (open && save && r.name[0]) {
+            if (auto err = jobs_save_as(r.id, r.name)) snprintf(r.error, sizeof r.error, "%s", err);
+            else { open = false; r.id = 0; }
+        }
+    }
+    if (!open && r.id) { r.later[r.count++] = r.id; r.id = 0; }
+    if (!open) cui_request_wakeup(ui, 0.01f);
+    return true;
+}
+
+
 /**
  * \brief One frame: mirror the job table, draw, and carry out the actions.
  *
@@ -308,7 +370,8 @@ static void frame(cui_ctx *ui, void *user) {
     if (s->add.open && !s->add.was_open) s->add.seq++;
     s->add.was_open = s->add.open;
     ui_add_dialog(ui, s);
-    if (!s->settings.open && !s->add.open && !s->setup.open) handle_shortcuts(ui, s);
+    if (!s->settings.open && !s->add.open && !s->setup.open && !filename_dialog(ui, s))
+        handle_shortcuts(ui, s);
 
     handle_wants(ui, s);
     if (!s->add.open && s->add.probe_gen) {

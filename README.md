@@ -16,6 +16,12 @@ Closing the browser without choosing leaves the dialog unchanged.
 
 For a failed job, choose **⋯ → Try in browser** and **Download selected** to
 retry the same job. Some players do not expose a downloadable URL.
+
+Each download uses its own temporary folder. If the final filename is taken,
+Snag suggests a free name, such as `clip (1).mp4`. Edit it or press Enter to
+save. **Decide later** keeps the file across restarts. Use **⋯ → Save as…**
+to finish without downloading again.
+
 Website: <https://maidamai0.github.io/snag/>
 
 ## Platforms

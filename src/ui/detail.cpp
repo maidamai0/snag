@@ -114,7 +114,7 @@ static void kv(cui_ctx *ui, const char *key, const char *value) {
 static void detail_header(cui_ctx *ui, const job *j) {
     cui_column(ui, .width = CUI_FILL, .gap = tok::space_1) {
         cui_text(ui, j->title, .font = CUI_FONT_MEDIUM, .size = 15);
-        cui_text(ui, job_state_label(j->state), .size = 13,
+        cui_text(ui, j->needs_name ? "Choose Save as… in the ⋯ menu" : job_state_label(j->state), .size = 13,
                  .color = CUI_COLOR_TEXT_SECONDARY);
     }
 }
@@ -131,7 +131,7 @@ static void detail_facts(cui_ctx *ui, const job *j) {
                  j->size_bytes > 0 ? "known size" : "size unknown");
         kv(ui, "Source", j->url);
         kv(ui, "Format", fmt);
-        kv(ui, "Output", j->out_path[0] ? j->out_path : "—");
+        kv(ui, "Output", j->needs_name ? "Awaiting filename" : j->out_path[0] ? j->out_path : "—");
         kv(ui, "Backend", "yt-dlp · aria2c");
     }
 }

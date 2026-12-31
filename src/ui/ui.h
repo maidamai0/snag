@@ -103,6 +103,15 @@ typedef struct {
     bool sidebar_dragging;      /**< true while dragging the sidebar resize edge */
     char search[128];
     ui_add_state add;
+    struct {
+        int id;                 /**< Only one filename prompt can be active. */
+        int request;            /**< Reopen a deferred row from its menu. */
+        unsigned seq;
+        char name[256];
+        char error[160];
+        int later[DL_MAX_JOBS]; /**< Deferred rows can reopen via the ⋯ menu. */
+        int count;
+    } rename;
     ui_settings_state settings;
     ui_setup_state setup;
     ui_action_wants wants;

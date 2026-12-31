@@ -72,7 +72,7 @@ static job wait_end(int id) {
         jobs_snapshot(&view);
         for (int k = 0; k < view.count; k++)
             if (view.items[k].id == id) last = view.items[k];
-        if (last.state == JOB_DONE || last.state == JOB_FAILED) break;
+        if (last.state == JOB_DONE || last.state == JOB_FAILED || last.needs_name) break;
         usleep(100 * 1000);
     }
     return last;
@@ -192,6 +192,35 @@ static void test_discovery() {
           !job.referer[0] && !strcmp(job.title, media.title), "queue uses checked media but keeps original page");
 }
 
+/** \brief Independent links with the same basename must never share output. */
+static void test_filename_conflicts() {
+    int a = jobs_add(ORIGIN "/clip.mp4?first", 0, OUT_DIR);
+    int b = jobs_add(ORIGIN "/clip.mp4?second", 0, OUT_DIR);
+    job first = wait_end(a), second = wait_end(b);
+    if (first.needs_name) std::swap(first, second);
+    check(first.state == JOB_DONE && second.needs_name && second.state == JOB_PAUSED,
+          "two simultaneous links produce one saved file and one prompt");
+    if (!second.needs_name) return;
+    check(!strcmp(second.suggested_name, "clip (1).mp4"), "proposal keeps the extension");
+    check(jobs_save_as(second.id, "../outside.mp4") && jobs_save_as(second.id, "clip.mp4"),
+          "paths and existing filenames cannot replace files");
+    jobs_shutdown();
+    jobs_init();
+    jobs_snapshot(&view);
+    int pending = -1;
+    for (int i = 0; i < view.count; ++i) if (view.items[i].needs_name) pending = view.items[i].id;
+    check(pending > 0 && !jobs_save_as(pending, "Coast — 2.mp4"), "custom name saves after restart");
+    check(!system("cmp '" OUT_DIR "/Coast — 2.mp4' " TEST_DIR "/www/clip.mp4"), "custom save preserves bytes");
+    FILE *f = fopen(OUT_DIR "/clip (1).mp4", "w");
+    if (f) { fputs("existing", f); fclose(f); }
+    int c = jobs_add(ORIGIN "/clip.mp4?third", 0, OUT_DIR);
+    job third = wait_end(c);
+    check(third.needs_name && !strcmp(third.suggested_name, "clip (2).mp4") &&
+          !jobs_save_as(c, third.suggested_name), "default suggestion skips occupied suffixes");
+    check(!system("cmp '" OUT_DIR "/clip (2).mp4' " TEST_DIR "/www/clip.mp4 && "
+                  "printf existing | cmp - '" OUT_DIR "/clip (1).mp4'"), "both copies survive without overwriting");
+}
+
 /**
  * \brief Start the fixture server, run the tests, clean up.
  */
@@ -215,6 +244,7 @@ int main() {
     test_discovery();
     test_fallback();
     test_browser_retry();
+    test_filename_conflicts();
     jobs_shutdown();
     system("pkill -f " TEST_DIR "/server.py");
     system("rm -rf " TEST_DIR);

@@ -126,7 +126,7 @@ static void progress_cell(cui_ctx *ui, const job *j) {
  * \brief Status badge for one job.
  */
 static void status_cell(cui_ctx *ui, const job *j) {
-    ui_status_pill(ui, job_state_label(j->state), ui_job_color(j->state));
+    ui_status_pill(ui, j->needs_name ? "Needs name" : job_state_label(j->state), ui_job_color(j->state));
 }
 
 
@@ -260,6 +260,8 @@ static double total_speed(const app_ui *s) {
 static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
     if (j->state == JOB_DOWNLOADING || j->state == JOB_MERGING) {
         if (cui_menu_item(ui, "Pause", .icon = CUI_ICON_PAUSE)) s->wants.pause = index;
+    } else if (j->needs_name) {
+        if (cui_menu_item(ui, "Save as…", .icon = CUI_ICON_FOLDER_OPEN)) s->rename.request = j->id;
     } else if (j->state == JOB_PAUSED) {
         if (cui_menu_item(ui, "Resume", .icon = CUI_ICON_PLAY)) s->wants.resume = index;
     } else if (j->state == JOB_FAILED) {
@@ -276,7 +278,7 @@ static void row_actions(cui_ctx *ui, app_ui *s, const job *j, int index) {
         cui_toast(ui, "Link copied", .tone = CUI_TONE_SUCCESS);
     }
     cui_menu_separator(ui);
-    const char *remove = j->state == JOB_QUEUED ? "Remove from queue"
+    const char *remove = j->needs_name ? "Discard download" : j->state == JOB_QUEUED ? "Remove from queue"
                        : (j->state == JOB_DONE || j->state == JOB_FAILED)
                              ? "Remove from list" : "Cancel and delete part";
     if (cui_menu_item(ui, remove, .icon = CUI_ICON_TRASH_2, .danger = true))
@@ -339,7 +341,7 @@ static void row_metrics(cui_ctx *ui, const job *j) {
              .color = CUI_COLOR_TEXT_SECONDARY, .align = CUI_TEXT_RIGHT, .nowrap = true,
              .tabular = true, .width = CUI_PX(76));
 
-    cui_box(ui, .width = CUI_PX(104), .align = CUI_ALIGN_START) { status_cell(ui, j); }
+    cui_box(ui, .width = CUI_PX(120), .align = CUI_ALIGN_START) { status_cell(ui, j); }
 }
 
 /**
@@ -514,7 +516,7 @@ static void batch_bar(cui_ctx *ui, app_ui *s) {
                 if (idx < 0) continue;
                 job_state st = s->jobs->items[idx].state;
                 if (st == JOB_DOWNLOADING || st == JOB_MERGING) any_running = true;
-                if (st == JOB_PAUSED) any_paused = true;
+                if (st == JOB_PAUSED && !s->jobs->items[idx].needs_name) any_paused = true;
                 if (st == JOB_FAILED) any_failed = true;
             }
             cui_color pill_bg = cui_token_color(ui, CUI_TOKEN_SURFACE_RAISED);

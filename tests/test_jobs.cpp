@@ -136,7 +136,7 @@ static bool make_hls_fixture(void) {
  * \brief True while an HLS temp fragment or .ytdl file exists in OUT_DIR.
  */
 static bool hls_temp_present(void) {
-    std::string cmd = "ls " OUT_DIR "/index.mp4.part* " OUT_DIR "/index.mp4.ytdl 2>/dev/null | head -1";
+    std::string cmd = "ls " OUT_DIR "/.snag-*/index.mp4.part* " OUT_DIR "/.snag-*/index.mp4.ytdl 2>/dev/null | head -1";
     FILE *p = popen(cmd.c_str(), "r");
     if (!p) return false;
     char buf[64] = { 0 };

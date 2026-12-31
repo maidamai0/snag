@@ -11,7 +11,7 @@
 
 #include <string>
 
-#include "platform/platform.h"
+#include "output.h"
 #include "platform/process.h"
 
 #define YTDLP "yt-dlp"
@@ -53,20 +53,6 @@ static const char *cmd_addf(cmd *c, const char *fmt, ...) {
 }
 
 /**
- * \brief Expand a leading "~" to the platform home directory.
- */
-static const char *expand_home(const char *dir, char *buf, size_t cap) {
-    if (dir[0] == '~' && (dir[1] == '/' || dir[1] == '\0')) {
-        const char *home = platform_home();
-        if (home && *home) {
-            snprintf(buf, cap, "%s%s", home, dir + 1);
-            return buf;
-        }
-    }
-    return dir;
-}
-
-/**
  * \brief Turn a title into one literal file name for yt-dlp's -o template.
  *
  * yt-dlp only cleans the values it fills in itself, so characters that are
@@ -95,8 +81,12 @@ static void build_cmd(cmd *c, const job *j, double limit) {
     const dl_format *fmt = &legacy;
     const char *selector = j->format_selector[0] ? j->format_selector : fmt->selector;
     bool merge = j->format_selector[0] ? j->format_merge : fmt->merge;
-    char dirbuf[512];
-    const char *dir = expand_home(j->dir, dirbuf, sizeof dirbuf);
+    std::string folder;
+    for (const char *p = j->stage; *p; ++p) {
+        if (*p == '%') folder += '%';
+        folder += *p;
+    }
+    const char *dir = folder.c_str();
 
     cmd_addf(c, "%s", YTDLP);
     cmd_addf(c, "%s", "--no-simulate");
@@ -210,7 +200,6 @@ static void parse_meta(job *j, const char *line) {
         snprintf(j->thumb_url, sizeof j->thumb_url, "%s", thumb);
     if (dest && *dest && strcmp(dest, "NA") != 0) {
         snprintf(j->part_path, sizeof j->part_path, "%s.part", dest);
-        snprintf(j->out_path, sizeof j->out_path, "%s", dest);
     }
     if (total > 0) j->size_bytes = total;
 }
@@ -221,7 +210,7 @@ static void parse_meta(job *j, const char *line) {
  * Moves the job to MERGING once the reported progress reaches 100%.
  */
 static void parse_dl(job *j, const char *line) {
-    char buf[256];
+    char buf[2048];
     snprintf(buf, sizeof buf, "%s", line + 3);
     char *p = buf;
     double done = num_or_neg1(take_field(&p));
@@ -261,7 +250,7 @@ bool ytdlp_parse_line(job *j, const char *line) {
         return true;
     }
     if (strncmp(line, "FINAL\t", 6) == 0) {
-        snprintf(j->out_path, sizeof j->out_path, "%s", line + 6);
+        output_received(*j, line + 6);
         return true;
     }
     return false;

@@ -20,6 +20,7 @@
 #include "platform/process.h"
 #include "resolve.h"
 #include "store.h"
+#include "output.h"
 #include "ytdlp.h"
 
 #define MAX_SLOTS 8
@@ -843,6 +844,12 @@ static void start_queued(void) {
         j->error[0] = '\0';
         j->log_count = 0;
 
+        gm.dirty = true;
+        if (!output_prepare(*j)) {
+            j->state = JOB_FAILED;
+            continue;
+        }
+        j->staged_name[0] = '\0';
         child_proc cp{};
         if (!ytdlp_spawn(j, gm.settings.limit_bps, &cp)) {
             snprintf(j->error, sizeof j->error, "yt-dlp not found on PATH");
@@ -900,9 +907,6 @@ static void dispatch_line(child_slot *s) {
         if (strncmp(line, "META\t", 5) == 0) {
             spawn_thumb_fetch(j);
             snprintf(msg, sizeof msg, "resolved: %s", j->title);
-            job_log_add(j, msg);
-        } else if (strncmp(line, "FINAL\t", 6) == 0) {
-            snprintf(msg, sizeof msg, "saved: %s", j->out_path);
             job_log_add(j, msg);
         }
         return;
@@ -1012,6 +1016,26 @@ static void finish_resolve(child_slot *s, job *j) {
     slot_start(s, cp, j->id, false);
 }
 
+/** \brief A successful process exit alone does not mean the file was saved. */
+static bool publish(job *j, const char *name = nullptr) {
+    gm.dirty = true;
+    j->speed = 0;
+    j->eta_seconds = -1;
+    if (!output_save(*j, name)) {
+        j->state = j->needs_name ? JOB_PAUSED : JOB_FAILED;
+        return false;
+    }
+    j->state = JOB_DONE;
+    j->progress = 1.0f;
+    j->error[0] = '\0';
+    char msg[DL_LOG_LEN];
+    snprintf(msg, sizeof msg, "saved: %s", j->out_path);
+    job_log_add(j, msg);
+    gm.list.done_count++;
+    snprintf(gm.list.last_done_title, sizeof gm.list.last_done_title, "%s", j->title);
+    return true;
+}
+
 /**
  * \brief Finish a job, or start its next step, from its child's exit code.
  *
@@ -1033,11 +1057,7 @@ static void finish_slot(child_slot *s, int code) {
     if (code != 0 && code != 127 && start_resolve(s, j)) return;
 
     if (code == 0) {
-        j->state = JOB_DONE;
-        j->progress = 1.0f;
-        j->error[0] = '\0';          /* transient aria2c retries leave text */
-        gm.list.done_count++;
-        snprintf(gm.list.last_done_title, sizeof gm.list.last_done_title, "%s", j->title);
+        publish(j);
     } else if (code == 127) {
         j->state = JOB_FAILED;
         if (!j->error[0]) snprintf(j->error, sizeof j->error, "yt-dlp not found on PATH");
@@ -1389,7 +1409,7 @@ void jobs_resume(int id) {
             proc_signal(&s->cp, PROC_CONT);
             j->state = JOB_DOWNLOADING;
         }
-    } else if (j && !s && j->state == JOB_PAUSED) {
+    } else if (j && !s && j->state == JOB_PAUSED && !j->needs_name) {
         /* No child to continue. Resolve a fresh stream. */
         j->media = {};
         j->state = JOB_QUEUED;
@@ -1397,6 +1417,16 @@ void jobs_resume(int id) {
         gm.dirty = true;
     }
     gm.lock.unlock();
+}
+
+const char *jobs_save_as(int id, const char *name) {
+    std::lock_guard lock(gm.lock);
+    job *j = find_job(id);
+    if (!j || !j->needs_name || !name) return "This download is no longer waiting for a name.";
+    if (publish(j, name)) return nullptr;
+    static thread_local char message[sizeof j->error];
+    snprintf(message, sizeof message, "%s", j->error);
+    return message;
 }
 
 /**
@@ -1411,7 +1441,9 @@ void jobs_cancel(int id) {
     }
     for (int i = 0; i < gm.list.count; i++) {
         if (gm.list.items[i].id != id) continue;
-        drop_part(&gm.list.items[i]);
+        job &item = gm.list.items[i];
+        if (item.stage[0]) output_discard(item);
+        else if (item.state != JOB_DONE) drop_part(&item);
         remove_at(i);
         gm.dirty = true;
         break;
@@ -1435,7 +1467,7 @@ static void requeue(job *j, const resolved_media &media) {
 void jobs_retry(int id) {
     std::lock_guard lock(gm.lock);
     job *j = find_job(id);
-    if (!j || (j->state != JOB_FAILED && j->state != JOB_PAUSED)) return;
+    if (!j || j->needs_name || (j->state != JOB_FAILED && j->state != JOB_PAUSED)) return;
     if (child_slot *s = find_slot(id)) {
         proc_signal(&s->cp, PROC_KILL);
         s->job_id = -1;
@@ -1524,6 +1556,7 @@ void jobs_clear_finished(void) {
     for (int i = gm.list.count - 1; i >= 0; i--) {
         job_state st = gm.list.items[i].state;
         if (st == JOB_DONE || st == JOB_FAILED) {
+            output_discard(gm.list.items[i]);
             remove_at(i);
             gm.dirty = true;
         }
