@@ -254,9 +254,18 @@ static void test_persistence(void) {
           strcmp(got.out_dir, OUT_DIR) == 0, "settings restored after restart");
     check(got.theme == 1, "theme setting restored after restart");
     if (rid > 0) {
+        check(!row(rid)->downloaded_at, "unfinished jobs have no download time");
+        time_t resumed = time(nullptr);
         jobs_resume(rid);
         check(wait_for(rid, JOB_DONE, 90) == JOB_DONE,
               "a paused job restored from disk resumes and finishes");
+        time_t completed = row(rid)->downloaded_at;
+        check(completed >= resumed && completed <= time(nullptr), "completion records the download time");
+        jobs_shutdown();
+        jobs_init();
+        jobs_snapshot(&view);
+        check(view.count == 1 && view.items[0].downloaded_at == completed,
+              "download time survives restart");
     }
 }
 

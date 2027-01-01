@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "platform/process.h"
+#include "platform/direct.h"
 #include "resolve.h"
 #include "store.h"
 #include "output.h"
@@ -35,7 +36,8 @@ static const dl_format formats[] = {
 };
 
 typedef struct {
-    child_proc cp;          /**< cp.pid is 0 when the slot is free */
+    child_proc cp;
+    std::unique_ptr<direct_transfer> native; /**< Mutually exclusive with a child process. */
     int job_id;
     bool pipe_open;         /**< false after the output pipe reached EOF */
     char linebuf[LINE_BUF];
@@ -63,6 +65,7 @@ static struct {
  */
 typedef struct {
     child_proc cp;
+    std::unique_ptr<direct_transfer> native;
     enum { range, formats, resolve } step;
     std::string page;
     std::string output;
@@ -164,6 +167,9 @@ static void probe_formats(dl_source source) {
  */
 static void probe_direct(void) {
     probe.step = probe_slot::range;
+    probe.native = direct_transfer::start(probe.page.c_str(), probe.result.media);
+    if (probe.native) return;
+    if (probe.result.source == DL_BROWSER) return probe_formats(DL_BROWSER);
     const char *argv[] = {"curl", "-q", "-fsSL", "--globoff", "--proto", "=http,https",
         "--range", "0-1023", "--max-filesize", "65536", "--max-time", "4",
         "-w", "\n%{content_type}", "--", probe.page.c_str(), nullptr};
@@ -229,10 +235,28 @@ static void probe_read_locked(void) {
     }
 }
 
+/** \brief Only a recognized file can bypass extraction and format selection. */
+static void probe_native(void) {
+    auto sample = probe.native->poll();
+    if (sample.state == direct_state::pending) return;
+    probe.native.reset();
+    if (sample.state != direct_state::media) {
+        probe_formats(probe.result.source == DL_BROWSER ? DL_BROWSER : DL_YTDLP);
+        return;
+    }
+    auto &choice = probe.result.items[0];
+    choice.direct = true;
+    snprintf(choice.selector, sizeof choice.selector, "b");
+    snprintf(choice.label, sizeof choice.label, "%s", sample.extension == "mp4" ? "MP4" : "WebM");
+    probe.result.count = 1;
+    probe.result.state = DL_PROBE_READY;
+}
+
 /**
  * \brief Reap the probe child and publish its result.
  */
 static void probe_reap_locked(void) {
+    if (probe.native) return probe_native();
     if (probe.cp.pid <= 0) return;
     if (probe_clock() - probe.started_at > 45.0) proc_signal(&probe.cp, PROC_KILL);
     int code = -1;
@@ -722,7 +746,7 @@ static job *find_job(int id) {
  */
 static child_slot *find_slot(int job_id) {
     for (int i = 0; i < MAX_SLOTS; i++)
-        if (gm.slots[i].cp.pid > 0 && gm.slots[i].job_id == job_id) return &gm.slots[i];
+        if (gm.slots[i].job_id == job_id) return &gm.slots[i];
     return NULL;
 }
 
@@ -739,7 +763,7 @@ static double now_seconds(void) {
  */
 static child_slot *free_slot(void) {
     for (int i = 0; i < MAX_SLOTS; i++)
-        if (gm.slots[i].cp.pid == 0) return &gm.slots[i];
+        if (!gm.slots[i].native && gm.slots[i].cp.pid == 0) return &gm.slots[i];
     return NULL;
 }
 
@@ -825,7 +849,7 @@ static void slot_start(child_slot *slot, const child_proc &cp, int job_id, bool 
 static void start_queued(void) {
     int active = 0;
     for (int i = 0; i < MAX_SLOTS; i++)
-        if (gm.slots[i].cp.pid > 0) active++;
+        if (gm.slots[i].native || gm.slots[i].cp.pid > 0) active++;
 
     int max_active = gm.settings.concurrency;
     if (max_active < 1) max_active = 1;
@@ -850,6 +874,18 @@ static void start_queued(void) {
             continue;
         }
         j->staged_name[0] = '\0';
+        if (j->direct) {
+            slot->native = direct_transfer::start(j->url, j->media, j->stage, gm.settings.limit_bps);
+            if (slot->native) {
+                slot_start(slot, {}, j->id, false);
+                j->part_path[0] = 0;
+                j->hls = false;
+                job_log_add(j, "Checking direct media with URLSession");
+                active++;
+                continue;
+            }
+            j->direct = false;
+        }
         child_proc cp{};
         if (!ytdlp_spawn(j, gm.settings.limit_bps, &cp)) {
             snprintf(j->error, sizeof j->error, "yt-dlp not found on PATH");
@@ -1021,7 +1057,9 @@ static bool publish(job *j, const char *name = nullptr) {
     gm.dirty = true;
     j->speed = 0;
     j->eta_seconds = -1;
+    if (!name) j->downloaded_at = time(nullptr);
     if (!output_save(*j, name)) {
+        if (!j->needs_name) j->downloaded_at = 0;
         j->state = j->needs_name ? JOB_PAUSED : JOB_FAILED;
         return false;
     }
@@ -1069,6 +1107,38 @@ static void finish_slot(child_slot *s, int code) {
     j->eta_seconds = -1;
 }
 
+/** \brief Only the manager changes jobs. Playlists from the retry picker
+ * must return to yt-dlp without creating a new job or changing the page URL. */
+static void poll_direct(child_slot *slot) {
+    job *j = find_job(slot->job_id);
+    if (!j || j->state == JOB_PAUSED) return;
+    auto result = slot->native->poll();
+    j->size_bytes = result.size;
+    j->done_bytes = result.bytes;
+    if (!result.path.empty() && !j->part_path[0]) {
+        snprintf(j->part_path, sizeof j->part_path, "%s", result.path.c_str());
+        if (!j->media.url[0] || !j->media.title[0]) {
+            auto leaf = std::filesystem::path(result.path).stem().string();
+            dl_utf8_copy(j->title, sizeof j->title, leaf.c_str());
+        }
+    }
+    if (result.state == direct_state::pending) return;
+    slot->native.reset();
+    slot->job_id = -1;
+    if (result.state == direct_state::media) {
+        output_received(*j, result.path.c_str());
+        publish(j);
+    } else if (result.state == direct_state::unsupported || result.bytes == 0) {
+        j->direct = false;
+        j->state = JOB_QUEUED;
+    } else {
+        j->state = JOB_FAILED;
+        j->speed = 0;
+        dl_utf8_copy(j->error, sizeof j->error, result.error.c_str());
+    }
+    gm.dirty = true;
+}
+
 /**
  * \brief Reap exited children, thumb fetches and job children alike.
  *
@@ -1105,6 +1175,7 @@ static void reap(void) {
     }
     for (int i = 0; i < MAX_SLOTS; i++) {
         child_slot *s = &gm.slots[i];
+        if (s->native) { poll_direct(s); continue; }
         if (s->cp.pid <= 0) continue;
         int code = -1;
         if (!proc_reap(&s->cp, &code)) continue;
@@ -1124,15 +1195,14 @@ static void poll_progress(void) {
     double now = now_seconds();
     for (int i = 0; i < MAX_SLOTS; i++) {
         child_slot *s = &gm.slots[i];
-        if (s->cp.pid == 0) continue;
+        if (!s->native && s->cp.pid == 0) continue;
         job *j = find_job(s->job_id);
         if (!j || j->hls || !j->part_path[0]) continue;
         if (j->state != JOB_DOWNLOADING && j->state != JOB_MERGING) continue;
 
         std::error_code ec;
-        auto sz = std::filesystem::file_size(j->part_path, ec);
+        double bytes = s->native ? j->done_bytes : (double)std::filesystem::file_size(j->part_path, ec);
         if (ec) continue;
-        double bytes = (double)sz;
         double dt = now - s->last_time;
         if (dt > 0.15) {
             double delta = bytes - s->last_bytes;
@@ -1168,10 +1238,9 @@ unsigned jobs_probe_start(const char *url, const resolved_media *selection) {
     probe.result.state = DL_PROBE_RUNNING;
     if (selection) {
         probe.result.media = *selection;
-        probe_formats(DL_BROWSER);
-    } else {
-        probe_direct();
+        probe.result.source = DL_BROWSER;
     }
+    probe_direct();
     return ++probe_seq;
 }
 
@@ -1273,6 +1342,7 @@ void jobs_shutdown(void) {
     }
 
     for (int i = 0; i < MAX_SLOTS; i++) {
+        gm.slots[i].native.reset();
         if (gm.slots[i].cp.pid > 0) {
             proc_signal(&gm.slots[i].cp, PROC_KILL);
             proc_close(&gm.slots[i].cp);
@@ -1368,6 +1438,7 @@ int jobs_add_format(const char *url, const dl_format *fmt, const char *dir,
         snprintf(j->format_label, sizeof j->format_label, "%s", fmt->label);
         snprintf(j->format_selector, sizeof j->format_selector, "%s", fmt->selector);
         j->format_merge = fmt->merge;
+        j->direct = fmt->direct;
         j->state = JOB_QUEUED;
         j->size_bytes = -1;
         j->eta_seconds = -1;
@@ -1388,7 +1459,8 @@ void jobs_pause(int id) {
     job *j = find_job(id);
     child_slot *s = find_slot(id);
     if (j && s && (j->state == JOB_DOWNLOADING || j->state == JOB_MERGING)) {
-        proc_signal(&s->cp, PROC_STOP);
+        if (s->native) s->native->pause(true);
+        else proc_signal(&s->cp, PROC_STOP);
         j->state = JOB_PAUSED;
         j->speed = 0;
         j->eta_seconds = -1;
@@ -1406,7 +1478,8 @@ void jobs_resume(int id) {
     if (j && s && j->state == JOB_PAUSED) {
         /* another row for the same url is already writing the same files */
         if (!duplicate_active(j)) {
-            proc_signal(&s->cp, PROC_CONT);
+            if (s->native) s->native->pause(false);
+            else proc_signal(&s->cp, PROC_CONT);
             j->state = JOB_DOWNLOADING;
         }
     } else if (j && !s && j->state == JOB_PAUSED && !j->needs_name) {
@@ -1436,7 +1509,8 @@ void jobs_cancel(int id) {
     gm.lock.lock();
     child_slot *s = find_slot(id);
     if (s) {
-        proc_signal(&s->cp, PROC_KILL);
+        if (s->native) s->native.reset();
+        else proc_signal(&s->cp, PROC_KILL);
         s->job_id = -1;          /* orphan the slot; reap() frees it */
     }
     for (int i = 0; i < gm.list.count; i++) {
@@ -1469,9 +1543,11 @@ void jobs_retry(int id) {
     job *j = find_job(id);
     if (!j || j->needs_name || (j->state != JOB_FAILED && j->state != JOB_PAUSED)) return;
     if (child_slot *s = find_slot(id)) {
-        proc_signal(&s->cp, PROC_KILL);
+        if (s->native) s->native.reset();
+        else proc_signal(&s->cp, PROC_KILL);
         s->job_id = -1;
     }
+    if (j->media.url[0]) j->direct = false;
     requeue(j, {});
 }
 
@@ -1484,6 +1560,7 @@ void jobs_retry_with_media(int id, const resolved_media &media) {
     j->format = 0;
     j->format_selector[0] = '\0';
     j->format_label[0] = '\0';
+    j->direct = true;
     requeue(j, media);
 }
 
@@ -1540,7 +1617,8 @@ void jobs_pause_all(void) {
         if (j->state != JOB_DOWNLOADING && j->state != JOB_MERGING) continue;
         child_slot *s = find_slot(j->id);
         if (!s) continue;
-        proc_signal(&s->cp, PROC_STOP);
+        if (s->native) s->native->pause(true);
+        else proc_signal(&s->cp, PROC_STOP);
         j->state = JOB_PAUSED;
         j->speed = 0;
         j->eta_seconds = -1;

@@ -9,6 +9,7 @@
 #include "ui.h"
 #include "cui_cpp.h"
 #include "tokens.h"
+#include "job_presentation.h"
 
 namespace tok = ui_tokens;
 
@@ -131,8 +132,10 @@ static void detail_facts(cui_ctx *ui, const job *j) {
                  j->size_bytes > 0 ? "known size" : "size unknown");
         kv(ui, "Source", j->url);
         kv(ui, "Format", fmt);
+        char downloaded[32];
+        if (ui_download_time(j, downloaded, sizeof downloaded)) kv(ui, "Downloaded", downloaded);
         kv(ui, "Output", j->needs_name ? "Awaiting filename" : j->out_path[0] ? j->out_path : "—");
-        kv(ui, "Backend", "yt-dlp · aria2c");
+        kv(ui, "Backend", j->direct ? "URLSession" : "yt-dlp · aria2c");
     }
 }
 

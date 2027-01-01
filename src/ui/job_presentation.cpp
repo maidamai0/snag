@@ -5,6 +5,17 @@
 #include "job_presentation.h"
 #include "ui.h"
 
+bool ui_download_time(const job *j, char *out, size_t cap) {
+    if (j->downloaded_at <= 0) return false;
+    tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &j->downloaded_at)) return false;
+#else
+    if (!localtime_r(&j->downloaded_at, &local)) return false;
+#endif
+    return strftime(out, cap, "%Y-%m-%d %H:%M", &local) != 0;
+}
+
 const char *ui_job_icon(job_state state) {
     switch (state) {
     case JOB_DOWNLOADING: return CUI_ICON_DOWNLOAD;

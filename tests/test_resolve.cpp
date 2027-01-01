@@ -37,6 +37,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path == '/clip.mp4' and self.headers.get('Range') == 'bytes=0-1023':
             with open('clip.mp4', 'rb') as clip:
                 return self.reply(clip.read(1024), 'video/mp4')
+        if self.path.startswith('/private/'):
+            if self.headers.get('Referer') != 'http://127.0.0.1:8792/watch' or self.headers.get('User-Agent') != 'TestUA':
+                return self.send_error(403)
+            with open('clip.mp4', 'rb') as clip:
+                return self.reply(clip.read(1024 if self.headers.get('Range') else -1), 'video/mp4')
         if self.path == '/embed':
             return self.reply(b'<html><video src="/clip.mp4"></video></html>', 'text/html')
         if self.path == '/broken.m3u8':
@@ -192,6 +197,43 @@ static void test_discovery() {
           !job.referer[0] && !strcmp(job.title, media.title), "queue uses checked media but keeps original page");
 }
 
+#ifdef __APPLE__
+static job native_row(int id) {
+    jobs_snapshot(&view);
+    for (int i = 0; i < view.count; ++i) if (view.items[i].id == id) return view.items[i];
+    return {};
+}
+
+/** \brief Browser delivery requires the same headers for the sample and full file. */
+static void test_native() {
+    resolved_media media{ORIGIN "/private/stream?key=temp", "Native sample", ORIGIN "/watch", "TestUA"};
+    auto choice = discover(ORIGIN "/watch", &media);
+    check(choice.count == 1 && choice.items[0].direct, "native browser probe recognizes extensionless MP4");
+    if (!choice.items[0].direct) return;
+    jobs_set_limit(100000);
+    int id = jobs_add_format(ORIGIN "/watch", choice.items, OUT_DIR, media);
+    for (int i = 0; i < 100 && !native_row(id).done_bytes; ++i) usleep(50000);
+    jobs_pause(id);
+    auto paused = native_row(id);
+    usleep(350000);
+    check(paused.state == JOB_PAUSED && paused.direct && paused.done_bytes > 0 &&
+          paused.done_bytes < paused.size_bytes && paused.done_bytes == native_row(id).done_bytes,
+          "native transfer reports progress and pauses");
+    jobs_resume(id);
+    auto saved = wait_end(id);
+    check(saved.direct && saved.state == JOB_DONE && !strcmp(saved.url, ORIGIN "/watch") &&
+          !system("cmp '" OUT_DIR "/Native sample.mp4' " TEST_DIR "/www/clip.mp4"),
+          "native resume saves the complete video under the page title");
+    int cancel = jobs_add_format(ORIGIN "/watch?second", choice.items, OUT_DIR, media);
+    for (int i = 0; i < 100 && !native_row(cancel).done_bytes; ++i) usleep(50000);
+    auto partial = native_row(cancel);
+    jobs_cancel(cancel);
+    check(partial.part_path[0] && access(partial.stage, F_OK) != 0 && !native_row(cancel).id,
+          "native cancel removes only the temporary file and row");
+    jobs_set_limit(0);
+}
+#endif
+
 /** \brief Independent links with the same basename must never share output. */
 static void test_filename_conflicts() {
     int a = jobs_add(ORIGIN "/clip.mp4?first", 0, OUT_DIR);
@@ -210,6 +252,12 @@ static void test_filename_conflicts() {
     int pending = -1;
     for (int i = 0; i < view.count; ++i) if (view.items[i].needs_name) pending = view.items[i].id;
     check(pending > 0 && !jobs_save_as(pending, "Coast — 2.mp4"), "custom name saves after restart");
+    if (pending > 0) {
+        jobs_snapshot(&view);
+        for (int i = 0; i < view.count; ++i) if (view.items[i].id == pending)
+            check(second.downloaded_at && view.items[i].downloaded_at == second.downloaded_at,
+                  "deferred rename preserves transfer completion time");
+    }
     check(!system("cmp '" OUT_DIR "/Coast — 2.mp4' " TEST_DIR "/www/clip.mp4"), "custom save preserves bytes");
     FILE *f = fopen(OUT_DIR "/clip (1).mp4", "w");
     if (f) { fputs("existing", f); fclose(f); }
@@ -244,6 +292,9 @@ int main() {
     test_discovery();
     test_fallback();
     test_browser_retry();
+#ifdef __APPLE__
+    test_native();
+#endif
     test_filename_conflicts();
     jobs_shutdown();
     system("pkill -f " TEST_DIR "/server.py");

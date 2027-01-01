@@ -10,6 +10,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <time.h>
 
 #include "resolve.h"
 
@@ -52,6 +53,7 @@ typedef struct {
     char selector[DL_FORMAT_SELECTOR_MAX]; /**< yt-dlp -f value */
     bool merge;                            /**< pass --merge-output-format mp4 */
     bool audio_only;                       /**< audio-only choice */
+    bool direct;                           /**< native range check verified a direct file */
 } dl_format;
 
 /**
@@ -144,9 +146,11 @@ typedef struct {
     int format;             /**< legacy format index, kept for old queue files */
     char format_label[DL_FORMAT_LABEL_MAX];       /**< chosen format label */
     char format_selector[DL_FORMAT_SELECTOR_MAX]; /**< chosen yt-dlp -f value */
+    bool direct;            /**< Prefer native transport for this source only. */
     bool format_merge;      /**< pass --merge-output-format mp4 */
     bool hls;               /**< runtime: this job resolved to an m3u8 stream */
     job_state state;
+    time_t downloaded_at;    /**< Transfer completion, before any rename. Zero if unknown. */
     float progress;         /**< 0..1 of the bytes of the current file */
     double size_bytes;      /**< -1 when unknown */
     double done_bytes;

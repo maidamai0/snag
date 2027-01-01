@@ -11,6 +11,9 @@
 
 #include "jobs.h"
 
+/** \brief Format the recorded completion in local time. False for old or unfinished rows. */
+bool ui_download_time(const job *j, char *out, size_t cap);
+
 /**
  * \brief Leading glyph for a job state.
  */

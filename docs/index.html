@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Snag — desktop download manager</title>
-  <meta name="description" content="Snag queues video and audio links and downloads them with yt-dlp and aria2c. Native builds for macOS, Windows, and Linux.">
+  <meta name="description" content="Check video and audio formats, manage your download queue and see when each file finished. Available for macOS, Windows and Linux.">
   <meta name="theme-color" content="#165dff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="icon.png">
@@ -34,9 +34,8 @@
       <img class="hero-icon" src="icon.png" width="112" height="112" alt="Snag app icon">
       <h1>Snag</h1>
       <p class="tagline">Paste a link. Keep the file.</p>
-      <p class="lede">A desktop download manager for video and audio. Snag drives
-        <code>yt-dlp</code> and <code>aria2c</code> from one clear window with a
-        queue, live progress, and full control over every job.</p>
+      <p class="lede">A desktop download manager for video and audio. Check formats before
+        you queue a link, follow live progress and see when each file finished.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/maidamai0/snag/releases/latest" rel="noopener">Download latest</a>
         <a class="btn ghost" href="https://github.com/maidamai0/snag" rel="noopener">View source</a>
@@ -68,8 +67,8 @@
           <div class="ic" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           </div>
-          <h3>Multi-connection speed</h3>
-          <p>Downloads run through <code>aria2c</code>. Set how many jobs run at once and cap the total bandwidth in Settings.</p>
+          <h3>Direct downloads on macOS</h3>
+          <p>Snag uses Apple’s <code>URLSession</code> for direct MP4 and WebM files, including browser selections. Other sources use <code>yt-dlp</code> and <code>aria2c</code>.</p>
         </article>
         <article class="card">
           <div class="ic" aria-hidden="true">
@@ -83,7 +82,7 @@
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
           </div>
           <h3>Keep both files</h3>
-          <p>When a filename is taken, Snag suggests a free name like <code>clip (1).mp4</code>. Edit it or decide later. The preview shows the saved path, source, format and download log.</p>
+          <p>When a filename is taken, Snag suggests a free name like <code>clip (1).mp4</code>. Edit it or decide later. The preview shows the saved path and the original download time, even if you rename the file later.</p>
         </article>
         <article class="card">
           <div class="ic" aria-hidden="true">
@@ -105,11 +104,11 @@
     <section class="section wrap" id="screenshots">
       <div class="section-head">
         <h2>Two themes, one layout</h2>
-        <p>Snag takes the window color from the system, or from Settings.</p>
+        <p>See the local completion date and time below each finished download and in its preview.</p>
       </div>
       <div class="grid shots">
         <figure class="shot">
-          <img src="screenshots/light.jpg" width="1600" height="911" loading="lazy" alt="Snag in the light theme">
+          <img src="screenshots/light.jpg" width="1600" height="911" loading="lazy" alt="Light theme showing completion times in the queue and the Downloaded field in the preview">
           <figcaption>Light</figcaption>
         </figure>
         <figure class="shot">

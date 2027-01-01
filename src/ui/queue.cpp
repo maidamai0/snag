@@ -91,6 +91,7 @@ static void paint_gauge(cui_ctx *ui, cui_rect r, void *user) {
  * \brief Short line under the progress bar, chosen from the job state.
  */
 static void progress_text(const job *j, char *line, size_t cap) {
+    if (ui_download_time(j, line, cap)) return;
     if (j->state == JOB_DOWNLOADING && j->size_bytes > 0 && j->eta_seconds >= 0)
         snprintf(line, cap, "%d%% · %d:%02d left",
                  (int)(j->progress * 100), j->eta_seconds / 60, j->eta_seconds % 60);

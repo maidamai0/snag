@@ -208,6 +208,9 @@ static void encode_job(queue_writer &out, const job *j) {
     rec.str(j->staged_name, sizeof j->staged_name);
     rec.str(j->suggested_name, sizeof j->suggested_name);
     rec.u32(j->needs_name ? 1u : 0u);
+    /* Only a direct page link is reusable. Browser streams expire on exit. */
+    rec.u32(j->direct && !j->media.url[0] ? 1u : 0u);
+    rec.f64(static_cast<double>(j->downloaded_at));
     out.u32((uint32_t)rec.data.size());
     out.bytes(rec.data.data(), rec.data.size());
 }
@@ -255,6 +258,14 @@ static bool decode_job(const unsigned char *p, size_t n, uint32_t version, job *
         if (!rec.str(j->stage, sizeof j->stage) || !rec.str(j->staged_name, sizeof j->staged_name) ||
             !rec.str(j->suggested_name, sizeof j->suggested_name) || !rec.u32(pending)) return false;
         j->needs_name = pending && j->state == JOB_PAUSED;
+        uint32_t direct = 0;
+        if (rec.left() && !rec.u32(direct)) return false;
+        j->direct = direct != 0;
+        // Older length-prefixed records end before the optional timestamp.
+        double seconds = 0;
+        if (rec.left() && !rec.f64(seconds)) return false;
+        if (seconds > 0 && seconds < 253402300800.0)
+            j->downloaded_at = static_cast<time_t>(seconds);
     }
     j->eta_seconds = -1;
     if (j->state == JOB_DONE) j->progress = 1.0f;

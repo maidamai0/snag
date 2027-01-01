@@ -1,7 +1,12 @@
 # Snag
 
 Desktop download manager built with [CUI](https://github.com/yappologistic/CUI).
-It queues video and audio links and downloads them with `yt-dlp` + `aria2c`.
+It queues video and audio links. On macOS, Snag checks and downloads direct
+MP4 and WebM files with `URLSession`, including videos chosen in the browser.
+It uses `yt-dlp` and `aria2c` for other sources and on other platforms.
+Native transfers support pause and resume within a session. After an app
+restart, they download from the beginning. Browser links may need to be
+selected again.
 
 **Add download** checks the link before queueing. Snag requests a small byte
 range to identify direct media, then uses `yt-dlp` for extraction and format
